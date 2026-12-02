@@ -155,8 +155,26 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
         }
         // Muratus Fare: starts Windows voice typing (Win+H) in the field that has focus (the type-to-ask box).
         "voicetype" => {
+            // Muratus Fare: Windows voice typing for the question box. Win+H only works once the box is in front, and it
+            // listens in the window's input language, which Windows sometimes starts as German. So: wait (up to 1.5 s)
+            // for a Muratus Fare window to be in front, switch it to the Turkish input (keeping the keyboard), then Win+H.
+            let start = std::time::Instant::now();
+            let mut front = false;
+            while start.elapsed() < std::time::Duration::from_millis(1500) {
+                let h = win::front_hwnd();
+                if !h.0.is_null() {
+                    let pid = win::pid_of(h);
+                    if win::is_jarvis(pid, &win::proc_names(pid).1) {
+                        front = true;
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let turkish = front && act::turkish_input();
+            std::thread::sleep(std::time::Duration::from_millis(if turkish { 150 } else { 50 }));
             let ok = act::press_key("win+h");
-            out(json!({ "ok": ok }))
+            out(json!({ "ok": ok, "front": front, "turkish": turkish }))
         }
         "select" => {
             let Some(file) = arg(1) else { fail("usage: select <out>") };

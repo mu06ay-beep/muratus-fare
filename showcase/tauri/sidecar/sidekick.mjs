@@ -2522,7 +2522,7 @@ async function typeToAsk({ interrupt = false, value = '' } = {}) {
   const ctl = barAsk = new AbortController();
   // Muratus Fare: once the box has focus, Windows voice typing listens (it understands Turkish; Parakeet doesn't).
   const voiceTyped = process.platform === 'win32' && config.voiceTyping !== false && !value;
-  if (voiceTyped) setTimeout(() => { if (barAsk === ctl) hands('voicetype').catch((e) => logLine('voicetype', { ok: false, error: String(e?.message ?? e).slice(0, 120) })); }, 350);
+  if (voiceTyped) setTimeout(() => { if (barAsk === ctl) voiceType(); }, 350);
   const text = await ask({ placeholder: 'Bana her şeyi sor…', bar: true, ...(voiceTyped && config.voiceAutoSend !== false ? { autoSend: 2000 } : {}), ...(value ? { value } : {}) }, ctl.signal);
   if (barAsk === ctl) barAsk = null;
   if (text?.trim()) enqueue(text.trim(), { interrupt, convo: voiceTyped && config.voiceAutoSend !== false });
@@ -2789,6 +2789,9 @@ let snapping = false;
 // with the picture (onSpoken's takeSnap). If nothing is said in 12 s, ask by typing instead (areaask.mjs).
 // Muratus Fare (Windows): no Parakeet listen (it doesn't know Turkish). The question box opens by the cursor at once
 // with Windows voice typing in it, and sends itself once the words stop, as with Ctrl+Shift.
+// Opens Windows voice typing in the question box (hands-win waits for the box, switches it to Turkish, presses Win+H).
+const voiceType = () => hands('voicetype').then((r) => logLine('voicetype', { ok: !!r?.ok, front: !!r?.front, turkish: !!r?.turkish }))
+  .catch((e) => logLine('voicetype', { ok: false, error: String(e?.message ?? e).slice(0, 120) }));
 const snapVoiceTyping = () => process.platform === 'win32' && config.voiceTyping !== false;
 const askAboutSnap = () => listenThenAsk({
   pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !snapVoiceTyping(),
@@ -2798,7 +2801,7 @@ const askAboutSnap = () => listenThenAsk({
   ask: (opts) => {
     if (!snapVoiceTyping()) return ask(opts);
     const ctl = barAsk = new AbortController();
-    setTimeout(() => { if (barAsk === ctl) hands('voicetype').catch(() => {}); }, 350);
+    setTimeout(() => { if (barAsk === ctl) voiceType(); }, 350);
     return ask({ ...opts, bar: true, ...(config.voiceAutoSend !== false ? { autoSend: 2000 } : {}) }, ctl.signal).finally(() => { if (barAsk === ctl) barAsk = null; });
   },
 });

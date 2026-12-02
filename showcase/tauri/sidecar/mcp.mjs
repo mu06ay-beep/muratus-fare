@@ -197,7 +197,7 @@ const clipText = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall }) {
   const confirm = async (question, ctx, always = false) => {
     if (!always && skipAllow()) return true;
-    return isYes(await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal));
+    return isYes(await ask({ placeholder: question, choices: ['İzin ver', 'İzin verme'] }, ctx?.signal));
   };
   const askKey = async (label, server, ctx) => {
     const v = await ask({ prompt: `Paste the ${label} for ${server} (kept in your ${keyStore}, never in the chat)`, placeholder: label, mask: true }, ctx?.signal);

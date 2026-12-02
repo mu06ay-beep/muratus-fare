@@ -83,7 +83,7 @@
   const field = document.createElement('input');
   Object.assign(field.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
   // Its name is its look's (the sidecar's LOOKS).
-  const NAMES = { jarvis: 'JARVIS', glayos: 'GlayOS', ultren: 'Ultren', sarah: 'Sarah', adrian: 'Adrian', rita: 'Rita X' };
+  const NAMES = { jarvis: 'Muratus Fare', glayos: 'GlayOS', ultren: 'Ultren', sarah: 'Sarah', adrian: 'Adrian', rita: 'Rita X' };
   field.setAttribute('aria-label', 'Message for Jarvis');
   field.autocomplete = 'off'; field.spellcheck = false;
   document.addEventListener('DOMContentLoaded', () => document.body.appendChild(field));
@@ -120,6 +120,7 @@
       bar.open({
         placeholder: m.prompt || m.placeholder || '', value: m.value || '', label: field.getAttribute('aria-label'), cursor,
         onKey: (e) => askKey(e, bar.value, true), onPress: focusField, onLeft: () => finishAsk(null),
+        autoSend: m.autoSend || 0, onSend: (text) => finishAsk(text),
       });
       focusField();
       return;
@@ -193,7 +194,7 @@
   const toolWords = (anim) => {
     if (anim.tool === 'web') return webStatus(anim);
     const w = [anim.label, anim.detail].filter(Boolean).join(' ');
-    return w ? w[0].toUpperCase() + w.slice(1) : 'Working';
+    return w ? w[0].toUpperCase() + w.slice(1) : 'Çalışıyorum';
   };
   const endTalk = () => { speech?.end(); thought?.end(); speech = thought = null; };
   // Auto-listen: a spoken question answered with a question. Once the bubble has typed it out and the voice has said

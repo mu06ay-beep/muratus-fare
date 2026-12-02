@@ -28,7 +28,7 @@ export const OLD_ROOT_NAME = 'Roamies';
  * the old one).
  */
 export function moveOldRoot(base, { agent = false, log = (m) => console.error(`[datadir] ${m}`) } = {}) {
-  const root = path.join(base, 'Jarvis'), oldRoot = path.join(base, OLD_ROOT_NAME);
+  const root = path.join(base, 'Muratus Fare'), oldRoot = path.join(base, OLD_ROOT_NAME);
   if (existsSync(root) || !isDir(oldRoot)) return root;
   if (agent) return oldRoot;
   try {
@@ -43,7 +43,7 @@ export function moveOldRoot(base, { agent = false, log = (m) => console.error(`[
 
 /** Every path, new and old: `base` holds Jarvis/, `old` holds the old sidekick/ and sidekick.json. `root`, when given,
  *  is the folder to use instead of <base>/Jarvis (the old ~/Roamies, while it can't be renamed). */
-export function layout(base, old, root = path.join(base, 'Jarvis')) {
+export function layout(base, old, root = path.join(base, 'Muratus Fare')) {
   return { root, dir: path.join(root, 'Data'), config: path.join(root, 'Data', 'settings.json'), oldDir: path.join(old, 'sidekick'), oldConfig: path.join(old, 'sidekick.json') };
 }
 

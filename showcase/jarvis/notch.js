@@ -775,7 +775,7 @@
     enabled: false,
     get style() { return drop() ? 'drop' : 'spread'; },
     // The name on the capsule: the look's own (JARVIS, Sarah, …).
-    set name(v) { $('.nc-mark').textContent = String(v || 'JARVIS'); if (st.open) apply(shape); },
+    set name(v) { $('.nc-mark').textContent = String(v || 'Muratus Fare'); if (st.open) apply(shape); },
     // The look in the lens: 'jarvis' (also for any look that's gone) or a person ('sarah', 'adrian', 'rita', 'ultren', 'glayos').
     set look(v) { st.look = String(v || 'jarvis'); jst.swing = null; },
     set style(v) {

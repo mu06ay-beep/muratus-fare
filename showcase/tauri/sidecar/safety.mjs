@@ -545,7 +545,9 @@ export function checkLink(url) {
 }
 
 /** A yes from the user, typed or spoken. */
-export const isYes = (text) => /^\s*(y|yes|yeah|yep|yup|ok|okay|sure|go|go ahead|do it|run it|allow|confirm)\b/i.test(String(text ?? ''));
+// Muratus Fare: Turkish yes too (evet, tamam, olur, onayla, kur, izin ver), never its no (izin verme, kurma).
+const TR_YES = /^\s*(?:evet|tamam|olur|onayla|kur|[iİ]zin ver)(?![a-zçğıöşüA-ZÇĞİÖŞÜ])/i;
+export const isYes = (text) => /^\s*(y|yes|yeah|yep|yup|ok|okay|sure|go|go ahead|do it|run it|allow|confirm)\b/i.test(String(text ?? '')) || TR_YES.test(String(text ?? ''));
 
 // ---------- drawing on screen ----------
 

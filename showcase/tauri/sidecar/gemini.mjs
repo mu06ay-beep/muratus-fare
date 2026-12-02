@@ -34,7 +34,7 @@ export const GEMINI_VOICES = [
   ['Achird', 'Friendly'], ['Zubenelgenubi', 'Casual'], ['Vindemiatrix', 'Gentle'], ['Sadachbia', 'Lively'], ['Sadaltager', 'Knowledgeable'], ['Sulafat', 'Warm'],
 ].map(([id, style]) => ({ id, style }));
 // Sentences being made at once. Eight at a time went through fine, but the free tier's limits aren't published.
-const MAX_IN_FLIGHT = 3;
+const MAX_IN_FLIGHT = 1; // Muratus Fare: one at a time (was 3), so a reply doesn't burst past the per-minute limit
 
 // Gemini reads its text word for word, so the Fish voice cues ("[warm] Hello") must not be in it. They're taken
 // out: the first one that's a mood or a tone becomes the sentence's style, and a sound or a pause that Gemini has an
@@ -67,6 +67,30 @@ export const speechRequest = (text, { voice = GEMINI_DEFAULT_VOICE, model = GEMI
   stream: true,
 });
 
+// Muratus Fare: every text-to-speech model the key can use, asked from Google once (names are never guessed), goes
+// after the two above, newest first and Pro last. Each has its own daily quota (about 100 a day on Tier 1), so when one
+// runs out a reply moves on to the next before the Windows voice takes over.
+let ttsListed = false;
+export async function addTtsModels(key, fetchImpl = fetch) {
+  if (ttsListed || !key) return GEMINI_MODELS;
+  const found = [];
+  let page = '';
+  for (let i = 0; i < 5; i++) {
+    const r = await fetchImpl(`${GEMINI_API}/models?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return GEMINI_MODELS;
+    const j = await r.json();
+    for (const m of j.models ?? []) { const id = String(m.name ?? '').replace(/^models\//, ''); if (/-tts/.test(id)) found.push(id); }
+    page = j.nextPageToken;
+    if (!page) break;
+  }
+  ttsListed = true;
+  const ver = (id) => Number(/gemini-(\d+(?:\.\d+)?)/.exec(id)?.[1] ?? 0);
+  const extra = found.filter((id) => !GEMINI_MODELS.includes(id))
+    .sort((a, b) => (/pro/.test(a) - /pro/.test(b)) || ver(b) - ver(a) || (/lite/.test(a) - /lite/.test(b)) || a.localeCompare(b));
+  GEMINI_MODELS.push(...extra);
+  return GEMINI_MODELS;
+}
+
 /** Is the key good? Never throws. Same answer shape as fishAccount; Gemini has no credit to read. */
 export async function geminiAccount(key, { fetchImpl = fetch, timeout = 6000 } = {}) {
   try {
@@ -74,6 +98,7 @@ export async function geminiAccount(key, { fetchImpl = fetch, timeout = 6000 } =
     // A bad key is a 400 ("API_KEY_INVALID"), not a 401; this request has nothing else that could be invalid.
     if (r.status === 400 || r.status === 401 || r.status === 403) return { ok: false, reason: 'key' };
     if (!r.ok) return { ok: false, reason: 'network' };
+    addTtsModels(key, fetchImpl).catch(() => {}); // Muratus Fare: more voice models, more daily quota
     return { ok: true, credit: null };
   } catch {
     return { ok: false, reason: 'network' };
@@ -116,6 +141,7 @@ export class GeminiVoice {
 
   // Start the sentences that are waiting, up to the limit.
   pump() {
+    this.merge();
     let running = this.jobs.filter((j) => j.state === 'running').length;
     for (const j of this.jobs) {
       if (running >= this.maxInFlight) break;
@@ -170,6 +196,21 @@ export class GeminiVoice {
     this.drain();
   }
 
+  // Muratus Fare: the sentences waiting in a row are joined into the first of them (up to about 400 characters), so a
+  // reply takes one or two requests instead of one per sentence. The joined ones are left empty and done.
+  merge() {
+    if (this.maxInFlight !== 1) return;
+    const i = this.jobs.findIndex((j) => j.state === 'waiting');
+    if (i < 0) return;
+    const first = this.jobs[i];
+    for (let k = i + 1; k < this.jobs.length; k++) {
+      const j = this.jobs[k];
+      if (j.state !== 'waiting' || first.text.length + j.text.length > 400) break;
+      first.text = `${first.text} ${j.text}`;
+      j.text = ''; j.state = 'done';
+    }
+  }
+
   // Hand on what's ready, in the order said; a sentence still streaming holds back the ones after it.
   drain() {
     while (this.state !== 'done' && this.head < this.jobs.length) {
@@ -199,6 +240,7 @@ export class GeminiVoice {
     if (this.state === 'done') return;
     this.close();
     err.heard = this.heard;
+    err.unsaid = this.jobs.slice(this.head).map((j) => j.text).filter(Boolean); // Muratus Fare: for the Windows voice to say instead
     this.onError?.(err);
   }
 }

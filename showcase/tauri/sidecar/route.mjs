@@ -8,11 +8,11 @@ import { wantsAgent } from './agents.mjs';
 // The kinds of job, in the order they're checked: the first with a model set (and runnable) wins. Computer use first
 // (clicking needs the strongest model), then code, background agents, drawing and web research.
 export const JOB_KINDS = [
-  { kind: 'computer', label: 'Computer use' },
-  { kind: 'code', label: 'Coding and commands' },
-  { kind: 'agents', label: 'Background agents' },
-  { kind: 'draw', label: 'Drawing' },
-  { kind: 'web', label: 'Web research' },
+  { kind: 'computer', label: 'Bilgisayar kullanımı' },
+  { kind: 'code', label: 'Kodlama ve komutlar' },
+  { kind: 'agents', label: 'Arka plan ajanları' },
+  { kind: 'draw', label: 'Çizim' },
+  { kind: 'web', label: 'İnternet araştırması' },
 ];
 export const KINDS = JOB_KINDS.map((j) => j.kind);
 

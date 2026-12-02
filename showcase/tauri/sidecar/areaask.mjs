@@ -18,11 +18,11 @@ export async function listenThenAsk({ pending, drop, voice, listen, ask, enqueue
     if (!pending()) return 'spoken';
     pending().waitingVoice = false;
   }
-  const q = await ask({ placeholder: 'What about this?' });
+  const q = await ask({ placeholder: 'Bununla ilgili ne sormak istersin?' });
   const s = pending();
   if (!s) return 'spoken'; // already sent by voice
   drop();
   if (q === null) return 'dropped';
-  enqueue(q.trim() || 'What is this? Explain it simply.', { image: s.image });
+  enqueue(q.trim() || 'Bu ne? Basitçe açıkla.', { image: s.image });
   return 'typed';
 }

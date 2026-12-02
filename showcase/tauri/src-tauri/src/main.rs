@@ -601,7 +601,7 @@ fn panel_hide(app: AppHandle) {
 #[tauri::command]
 async fn pick_folder(app: AppHandle, title: Option<String>, start: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let mut d = app.dialog().file().set_title(title.unwrap_or_else(|| "Choose a folder".into()));
+    let mut d = app.dialog().file().set_title(title.unwrap_or_else(|| "Bir klasör seçin".into()));
     if let Some(s) = start.filter(|s| std::path::Path::new(s).is_dir()) {
         d = d.set_directory(s);
     }
@@ -755,7 +755,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
         Some(w) => w,
         None => {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
-                .title("Jarvis")
+                .title("Muratus Fare")
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
                 .maximizable(false)
@@ -913,7 +913,7 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     }
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
-        .title(if chat { "Get to know you" } else { "Welcome to Jarvis" })
+        .title(if chat { "Seni tanıyayım" } else { "Muratus Fare'ye hoş geldin" })
         .inner_size(780.0, 540.0)
         .resizable(false)
         .maximizable(false)
@@ -1105,7 +1105,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         #[cfg(not(target_os = "linux"))]
         let unmanaged = false;
         let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("desktop.html".into()))
-            .title("Jarvis")
+            .title("Muratus Fare")
             .visible(!unmanaged)
             .transparent(true)
             .decorations(false)
@@ -1562,8 +1562,8 @@ fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": "Restart Jarvis" }),
-        json!({ "id": "quit", "label": "Quit Jarvis" }),
+        json!({ "id": "restart", "label": "Muratus Fare'yi yeniden başlat" }),
+        json!({ "id": "quit", "label": "Muratus Fare'den çık" }),
     ]);
 }
 
@@ -1592,7 +1592,7 @@ fn log_stdio(name: &str) -> Stdio {
 /// needed when there's no ~/Jarvis yet (datadir.mjs does the same, whichever runs first). If that rename fails, the
 /// old folder is used this run and the next one tries again.
 fn data_root(home: &std::path::Path) -> PathBuf {
-    let root = home.join("Jarvis");
+    let root = home.join("Muratus Fare");
     let old = home.join("Roamies");
     if root.exists() || !old.is_dir() {
         return root;
@@ -1667,7 +1667,7 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
         if !installed {
             (false, false, false)
         } else {
-            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", "Jarvis", "/t", "REG_SZ", "/d", &v, "/f"]) };
+            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", "Muratus Fare", "/t", "REG_SZ", "/d", &v, "/f"]) };
             // Before the rename the entry was "Roamies", pointing at roamies.exe: it's replaced by "Jarvis" (this exe),
             // so login never starts the old file.
             if reg(&["query", KEY, "/v", "Roamies"]) {
@@ -1676,10 +1676,10 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
             }
             match set {
                 Some(true) => { add(); }
-                Some(false) => { reg(&["delete", KEY, "/v", "Jarvis", "/f"]); }
+                Some(false) => { reg(&["delete", KEY, "/v", "Muratus Fare", "/f"]); }
                 None => {}
             }
-            (true, reg(&["query", KEY, "/v", "Jarvis"]), false)
+            (true, reg(&["query", KEY, "/v", "Muratus Fare"]), false)
         }
     };
     #[cfg(target_os = "linux")]
@@ -1692,10 +1692,9 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are off: upstream releases must never replace this build, and there is no signing key or feed.
-/// To turn them on, set this to true, register tauri_plugin_updater in main() and add plugins.updater
-/// (pubkey, endpoints) to tauri.conf.json.
-const UPDATES_ENABLED: bool = false;
+/// Muratus Fare updates itself from its own releases (github.com/mu06ay-beep/muratus-fare), never from upstream Jarvis.
+/// The feed and public key are plugins.updater in tauri.conf.json; the private key stays on the build PC.
+const UPDATES_ENABLED: bool = true;
 
 /// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
 /// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
@@ -1923,7 +1922,7 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        // The updater plugin isn't registered: updates are off (UPDATES_ENABLED) and there is no signing key or feed.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))
@@ -1946,12 +1945,12 @@ fn main() {
                 app.set_menu(Menu::default(app.handle())?)?;
             }
 
-            let starting = MenuItem::with_id(app, "status", "Starting Jarvis…", false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Jarvis", true, None::<&str>)?;
+            let starting = MenuItem::with_id(app, "status", "Muratus Fare başlatılıyor…", false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Muratus Fare'den çık", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&starting, &quit])?;
             // Left click opens the panel; right click shows the short menu.
             let mut tray = TrayIconBuilder::with_id("jarvis")
-                .tooltip("Jarvis")
+                .tooltip("Muratus Fare")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, e| {

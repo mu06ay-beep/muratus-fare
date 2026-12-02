@@ -54,6 +54,9 @@
   document.head.appendChild(style);
 
   let el = null, ta = null, on = false, draft = '', pick = false, at = [0, 0], size = [320, 38], cursor = null, openedAt = 0, cb = {};
+  // Muratus Fare: with autoSend (ms), what Windows voice typing wrote is sent once it has stopped changing that long.
+  let autoSend = 0, quiet = null;
+  const rearm = () => { if (quiet) clearTimeout(quiet); quiet = null; if (on && autoSend > 0 && ta.value.trim()) quiet = setTimeout(() => { if (on && ta.value.trim()) cb.onSend?.(ta.value); }, autoSend); };
   const bounds = () => { const S = R.safe ?? { top: 0, right: 0, bottom: 0, left: 0 }; return { l: S.left + 8, t: S.top + 8, r: innerWidth - S.right - 8, b: innerHeight - S.bottom - 8 }; };
   const put = (p) => { at = p; el.style.transform = `translate(${p[0]}px, ${p[1]}px)`; };
   const over = (x, y) => x >= at[0] && x <= at[0] + size[0] && y >= at[1] && y <= at[1] + size[1];
@@ -78,8 +81,10 @@
     const mark = document.createElement('span'); mark.className = 'ab-mark'; mark.setAttribute('aria-hidden', 'true');
     ta = document.createElement('textarea'); ta.className = 'ab-text'; ta.rows = 1; ta.dir = 'auto'; // typing Arabic or Hebrew runs right to left
     ta.autocomplete = 'off'; ta.spellcheck = false; ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('enterkeyhint', 'send');
-    ta.addEventListener('input', fit);
-    ta.addEventListener('keydown', (e) => { if (on) cb.onKey?.(e); });
+    ta.addEventListener('input', () => { fit(); rearm(); });
+    // A letter, digit or delete pressed by hand (not the Ctrl/Shift/Win keys that opened it and started voice typing,
+    // nor voice typing, which writes through the input method): typing yourself, so no timer.
+    ta.addEventListener('keydown', (e) => { if (on && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete')) { autoSend = 0; if (quiet) clearTimeout(quiet); quiet = null; } if (on) cb.onKey?.(e); });
     ta.addEventListener('blur', () => {
       if (!on) return;
       // A stray blur while it opens (the window is still becoming the one that takes keys): ask for them again.
@@ -98,9 +103,10 @@
   const api = {
     get isOpen() { return on; },
     get value() { return ta ? ta.value : ''; },
-    open({ placeholder = '', value = '', label = '', cursor: c = null, onKey, onPress, onLeft } = {}) {
+    open({ placeholder = '', value = '', label = '', cursor: c = null, onKey, onPress, onLeft, onSend, autoSend: wait = 0 } = {}) {
       if (!el) build();
-      cb = { onKey, onPress, onLeft };
+      cb = { onKey, onPress, onLeft, onSend };
+      autoSend = Number(wait) || 0; if (quiet) clearTimeout(quiet); quiet = null;
       const back = !value && draft;
       ta.value = back ? draft : String(value); ta.placeholder = placeholder;
       draft = '';
@@ -122,7 +128,7 @@
     focus() { if (!on) return; ta.focus({ preventScroll: true }); if (pick) { pick = false; ta.select(); } },
     close() {
       if (!el || !on) return;
-      on = false; draft = ''; pick = false; cb = {};
+      on = false; draft = ''; pick = false; cb = {}; autoSend = 0; if (quiet) clearTimeout(quiet); quiet = null;
       el.classList.remove('on');
       ta.blur(); // what was typed stays while it fades out; the next open clears it
     },

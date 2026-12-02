@@ -153,6 +153,11 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             }
             out(o)
         }
+        // Muratus Fare: starts Windows voice typing (Win+H) in the field that has focus (the type-to-ask box).
+        "voicetype" => {
+            let ok = act::press_key("win+h");
+            out(json!({ "ok": ok }))
+        }
         "select" => {
             let Some(file) = arg(1) else { fail("usage: select <out>") };
             match select::select(file) {

@@ -22,8 +22,12 @@ export const totalBytes = (model = MODEL) => model.files.reduce((n, f) => n + f.
 export const sizeLabel = (model = MODEL) => `${Math.round(totalBytes(model) / 1e6)} MB`;
 
 export function modelDir(model = MODEL) {
-  const root = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jarvis') : dataPaths().dir;
-  return path.join(root, 'models', model.id);
+  const local = process.env.LOCALAPPDATA;
+  if (!local) return path.join(dataPaths().dir, 'models', model.id);
+  // Muratus Fare keeps its model in its own folder. A copy Jarvis downloaded earlier is used where it is until moved.
+  const dir = path.join(local, 'Muratus Fare', 'models', model.id);
+  const old = path.join(local, 'Jarvis', 'models', model.id);
+  return !existsSync(dir) && existsSync(path.join(old, 'vocab.txt')) ? old : dir;
 }
 
 const READY = 'ready.json';

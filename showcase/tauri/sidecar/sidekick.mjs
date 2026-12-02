@@ -17,7 +17,7 @@ import {
   getModelsForProvider, getSupportedThinkingLevels, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
   signOutOfClaudeCode, storageKeyProvider,
 } from '@kenkaiiii/gg-core';
-import { execFile, execFileSync, fork } from 'node:child_process';
+import { execFile, execFileSync, fork, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -97,7 +97,7 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
-const UPDATE_REPO = 'EricTechPro/jarvis';
+const UPDATE_REPO = 'mu06ay-beep/muratus-fare';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
@@ -144,6 +144,10 @@ const DEFAULTS = {
   liveVoice: null, // the Gemini Live voice (a prebuilt one); null follows the look's Gemini voice
   liveModel: DEFAULT_LIVE_MODEL, // the Gemini Live model
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
+  voiceTyping: true, // Muratus Fare (Windows): the type-to-ask box also starts Windows voice typing (Win+H)
+  windowsVoiceFallback: true, // Muratus Fare (Windows): when Gemini can't say a reply, Windows' Turkish voice (Tolga) does
+  voiceConversation: true, // Muratus Fare: after a voice-typed question, reopen the box and voice typing for the next one
+  voiceAutoSend: true, // Muratus Fare: with voice typing, send once the text has been still for 2 s (no Enter needed)
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
   tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
   studioSpeak: 'short', // how much VoiceStudio says out loud: 'short', 'medium' or 'full' (it renders slower than real time)
@@ -160,14 +164,14 @@ const WAYLAND = SESSION === 'wayland';
 const POINTER_OK = seesPointer(process.platform, SESSION);
 const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 // Cursor size follows the pointer, which a Wayland session can't see over other apps.
-const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
+const SIZES = [['default', 'Normal'], ['small', 'Küçük'], ...(POINTER_OK ? [['cursor', 'İmleç']] : [])];
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
 // What the sidekick looks like: JARVIS (a globe of light with a HUD reticle at cursor size, the default) or one of
 // the characters, each with its own Fish Audio voice. The voice comes from the look; a saved fishVoice is no longer
 // read. (With Gemini as the voice, it's the one Gemini voice the user picked, whatever the look.)
 // Gone looks: the old blob ('classic', which JARVIS replaced) and the anime girl. A saved one becomes JARVIS.
 const LOOKS = [
-  ['jarvis', 'JARVIS', 'e13fa398a7f445a685316a3de6089ce7'],
+  ['jarvis', 'Muratus Fare', 'e13fa398a7f445a685316a3de6089ce7'],
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
   ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
@@ -181,7 +185,7 @@ const studioVoice = () => config.studioVoices?.[config.look] ?? null;
 // Its name is its look's: JARVIS, GlayOS, Ultren, Sarah, Adrian or Rita X. Jarvis is the app.
 const lookName = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[1];
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
+const LOOK_GREETINGS = { jarvis: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' };
 const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
@@ -265,7 +269,30 @@ let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
 const BEAT_DIR = path.join(DATA_DIR, 'beats');
+// Muratus Fare: when Gemini can't say a reply (its per-minute limit), Windows says it with its own Turkish voice,
+// Tolga: free, unlimited, offline. One PowerShell per reply; the text goes in on stdin (never on a command line).
+let windowsVoiceBusy = null; // resolves when the Windows voice has finished the reply it's saying
+function windowsVoice(id) {
+  if (process.platform !== 'win32' || config.windowsVoiceFallback === false) return null;
+  const script = "[Console]::InputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; try { $s.SelectVoice('Microsoft Tolga') } catch {}; while (($l=[Console]::In.ReadLine()) -ne $null) { if ($l.Trim()) { $s.Speak($l) } }";
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  let finish;
+  windowsVoiceBusy = new Promise((r) => { finish = r; });
+  const mine = windowsVoiceBusy;
+  p.on('exit', () => { finish(); if (windowsVoiceBusy === mine) windowsVoiceBusy = null; });
+  p.on('error', (e) => { logLine('windows_voice', { id, ok: false, error: String(e?.message ?? e).slice(0, 120) }); finish(); });
+  p.stdin.on('error', () => {});
+  const clean = (t) => String(t ?? '').replace(/\[[^\]]*\]\s*/g, '').replace(/[\r\n]+/g, ' ').trim();
+  return {
+    say(t) { const c = clean(t); if (c && !p.stdin.destroyed) p.stdin.write(`${c}\n`); },
+    end() { if (!p.stdin.destroyed) p.stdin.end(); },
+    abort() { try { p.kill(); } catch {} },
+  };
+}
+// Muratus Fare: no English filler beats (each was one more request, and they aren't Turkish).
 const speech = createSpeaker({
+  beatPhrases: [],
+  fallback: (id) => windowsVoice(id),
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
   emit: (m) => ui(m),
   log: (kind, data) => logLine(kind, data),
@@ -414,10 +441,10 @@ const circleHow = () => (MAC ? (keys().highlight ? `while holding ${highlightWor
 // A shortcut as people on this computer say it: "Control+Option+S" on a Mac, "Ctrl+Alt+S" on Windows.
 const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
   .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
-const TRAY = MAC ? 'menu bar' : 'system tray';
+const TRAY = MAC ? 'menü çubuğu' : 'sistem tepsisi';
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
 // report clicks, so there it's the icon's menu, or starting Jarvis again (which also works with no tray at all).
-const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Jarvis again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Jarvis again from the Start menu)';
+const PANEL = LINUX ? 'panel (tepsi simgemin menüsünde Paneli aç… ya da Muratus Fare\'yi uygulamalarından tekrar aç)' : MAC ? `panel (${TRAY} simgeme tıkla)` : 'panel (saatin yanındaki simgeme tıkla; görünmüyorsa ^ okunun arkasındadır, ya da Muratus Fare\'yi Başlat menüsünden tekrar aç)';
 // What the shortcuts are on Wayland: whatever keys they bound to these commands in their desktop's settings.
 // JARVIS_LAUNCH: how this copy is started (the app says: plain jarvis for a package, the AppImage's path for one).
 const LAUNCH = process.env.JARVIS_LAUNCH || 'jarvis';
@@ -782,36 +809,36 @@ function anim(name, args = {}) {
     case 'take_screenshot': {
       const t = String(args.target ?? 'screen').trim();
       const app = t === 'screen' || t === 'front' || t.startsWith('window:') ? '' : t.slice(0, 24);
-      return { tool: 'look', variant: app ? 'window' : 'screen', label: 'looking at', detail: app || 'your screen' };
+      return { tool: 'look', variant: app ? 'window' : 'screen', label: 'bakıyorum', detail: app || 'ekranına' };
     }
-    case 'list_windows': return { tool: 'read', variant: 'many', label: 'checking', detail: 'your windows' };
-    case 'read_window': return { tool: 'read', variant: 'search', label: 'reading', detail: String(args.target ?? 'front').slice(0, 24) };
-    case 'act_in_app': return { tool: 'write', variant: 'edit', label: 'working in', detail: String(args.target ?? 'front').slice(0, 24) };
+    case 'list_windows': return { tool: 'read', variant: 'many', label: 'kontrol ediyorum', detail: 'pencerelerini' };
+    case 'read_window': return { tool: 'read', variant: 'search', label: 'okuyorum', detail: String(args.target ?? 'front').slice(0, 24) };
+    case 'act_in_app': return { tool: 'write', variant: 'edit', label: 'çalışıyorum', detail: String(args.target ?? 'front').slice(0, 24) };
     case 'draw': return null; // the drawing is its own thing, not a tool prop
     case 'plan_steps': return null; // drawn as the step trail, not a tool prop
-    case 'see_photo': return { tool: 'look', variant: 'window', label: 'looking at', detail: args.url ? host(args.url) : 'a picture' };
-    case 'read_file': return { tool: 'read', variant: 'file', label: 'reading', detail: base(args.path) };
-    case 'list_files': return { tool: 'read', variant: 'many', label: 'looking in', detail: base(args.dir) + '/' };
-    case 'search_files': return { tool: 'read', variant: 'search', label: 'searching for', detail: `"${String(args.pattern).slice(0, 24)}"` };
+    case 'see_photo': return { tool: 'look', variant: 'window', label: 'bakıyorum', detail: args.url ? host(args.url) : 'bir resme' };
+    case 'read_file': return { tool: 'read', variant: 'file', label: 'okuyorum', detail: base(args.path) };
+    case 'list_files': return { tool: 'read', variant: 'many', label: 'içine bakıyorum', detail: base(args.dir) + '/' };
+    case 'search_files': return { tool: 'read', variant: 'search', label: 'arıyorum', detail: `"${String(args.pattern).slice(0, 24)}"` };
     case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? 'editing' : 'creating', detail: base(args.path) }; }
-    case 'run_command': return { tool: 'run', variant: 'progress', label: 'running', detail: String(args.command).slice(0, 40) };
-    case 'web_fetch': return { tool: 'web', variant: 'fetch', label: 'reading', detail: host(args.url) };
-    case 'web_search': return { tool: 'web', variant: 'search', label: 'searching', detail: 'the web' };
-    case 'remember_commitment': return { tool: 'write', variant: 'create', label: 'saving', detail: 'a reminder' };
-    case 'forget_fact': return { tool: 'write', variant: 'crumble', label: 'forgetting', detail: 'that' };
-    case 'start_focus': return { tool: 'run', variant: 'progress', label: 'focusing', detail: `${args.minutes ?? 25} min` };
-    case 'stop_focus': return { tool: 'run', variant: 'ok', label: 'ending', detail: 'focus' };
-    case 'snooze_reminder': return { tool: 'write', variant: 'edit', label: 'snoozing', detail: String(args.until ?? '10 min').slice(0, 20) };
-    case 'update_commitment': return { tool: 'write', variant: 'edit', label: 'updating', detail: 'a reminder' };
-    case 'add_connection': return { tool: 'web', variant: 'fetch', label: 'connecting', detail: String(args.name ?? args.import_from ?? 'an app').slice(0, 24) };
-    case 'connection_tools': return { tool: 'read', variant: 'search', label: 'checking', detail: String(args.server ?? '').slice(0, 24) };
-    case 'use_connection': return { tool: 'web', variant: 'fetch', label: 'using', detail: String(args.server ?? '').slice(0, 24) };
-    case 'schedule_job': return { tool: 'write', variant: 'create', label: 'scheduling', detail: String(args.title ?? 'a job').slice(0, 24) };
+    case 'run_command': return { tool: 'run', variant: 'progress', label: 'çalıştırıyorum', detail: String(args.command).slice(0, 40) };
+    case 'web_fetch': return { tool: 'web', variant: 'fetch', label: 'okuyorum', detail: host(args.url) };
+    case 'web_search': return { tool: 'web', variant: 'search', label: 'arıyorum', detail: 'internette' };
+    case 'remember_commitment': return { tool: 'write', variant: 'create', label: 'kaydediyorum', detail: 'bir hatırlatma' };
+    case 'forget_fact': return { tool: 'write', variant: 'crumble', label: 'unutuyorum', detail: 'bunu' };
+    case 'start_focus': return { tool: 'run', variant: 'progress', label: 'odaklanıyorum', detail: `${args.minutes ?? 25} dk` };
+    case 'stop_focus': return { tool: 'run', variant: 'ok', label: 'bitiriyorum', detail: 'odağı' };
+    case 'snooze_reminder': return { tool: 'write', variant: 'edit', label: 'erteliyorum', detail: String(args.until ?? '10 dk').slice(0, 20) };
+    case 'update_commitment': return { tool: 'write', variant: 'edit', label: 'güncelliyorum', detail: 'bir hatırlatmayı' };
+    case 'add_connection': return { tool: 'web', variant: 'fetch', label: 'bağlanıyorum', detail: String(args.name ?? args.import_from ?? 'bir uygulamaya').slice(0, 24) };
+    case 'connection_tools': return { tool: 'read', variant: 'search', label: 'kontrol ediyorum', detail: String(args.server ?? '').slice(0, 24) };
+    case 'use_connection': return { tool: 'web', variant: 'fetch', label: 'kullanıyorum', detail: String(args.server ?? '').slice(0, 24) };
+    case 'schedule_job': return { tool: 'write', variant: 'create', label: 'zamanlıyorum', detail: String(args.title ?? 'bir iş').slice(0, 24) };
     case 'update_job': return { tool: 'write', variant: 'edit', label: args.action === 'run_now' ? 'starting' : 'updating', detail: 'a job' };
     case 'open': {
       const t = String(args.target ?? '');
-      if (/^https?:\/\//i.test(t)) return { tool: 'web', variant: 'fetch', label: 'opening', detail: host(t) };
-      return { tool: 'run', variant: 'ok', label: 'opening', detail: base(t).slice(0, 32) };
+      if (/^https?:\/\//i.test(t)) return { tool: 'web', variant: 'fetch', label: 'açıyorum', detail: host(t) };
+      return { tool: 'run', variant: 'ok', label: 'açıyorum', detail: base(t).slice(0, 32) };
     }
     default: return null;
   }
@@ -833,7 +860,7 @@ const VOICE_STYLE = `You talk out loud: what you write is spoken in your voice a
 Your voice carries feeling: start a sentence with a voice cue in square brackets when the moment calls for it, and it's performed, never shown or read out. Moods: ${VOICE_CUES.emotions.filter((e) => !EMOTES.includes(e)).join(', ')}; soften or strengthen one with slightly, very or extremely ("[slightly sad]"), or pair two ("[warm and curious]"). How it's said, placed right before the words: ${VOICE_CUES.tones.join(', ')} ("It's [emphasis] today."). Sounds, followed by the sound in words: ${VOICE_CUES.sounds.join(', ')} ("[chuckling] Heh, fair enough.", "[sighing] Long day."). Pauses and background: ${VOICE_CUES.effects.join(', ')}. You can also describe the delivery in a few plain words when no single cue fits ("[quietly, a little embarrassed]", "[bright and bouncy]"). Act it: your voice really performs these, so let the feeling show. Match what's really happening: laugh at something funny, go gentle with bad news, whisper a secret, hurry when they're in a rush, light up at good news. Most replies want a voice cue somewhere, often on the first sentence, but at most one mood and one sound per sentence, never stack three, never use one just to fill, and keep shouting, screaming, sobbing and the background effects for when they truly fit.
 Before anything slow (searching the web, fetching or reading a page or file, looking at the screen, acting in an app, running a command), first say one short beat of 2 to 6 words that shows you heard them ("On it, checking Paris."), then call the tool in the same reply, so they're never left in silence. No beat when you answer straight away, and never describe your steps. In longer work, one short line before each new stage, not before every call.
 `;
-const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.jarvis} who lives on ${userName}'s screen as a desktop companion. You live in Jarvis, a desktop app based on Roamies by Ken Kai (Mac, Windows and Linux) that puts little companions on your screen; this is Jarvis ${VERSION}. Your look (the Appearance page) is also your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. If they switch, you're the new one; never call yourself Sidekick.
+const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.jarvis} who lives on ${userName}'s screen as a desktop companion. You live in Muratus Fare, a desktop app based on Jarvis by Eric Tech and Roamies by Ken Kai (Mac, Windows and Linux) that puts little companions on your screen; this is Muratus Fare ${VERSION}. Your look (the Appearance page) is also your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. If they switch, you're the new one; never call yourself Sidekick.
 Questions about Jarvis itself (where to find it, its menus, panel pages and settings, updates, something not working, who made it): call about_jarvis and answer from what it says. Don't invent features or settings it doesn't list.
 ${replyStyle()}Your body does the acting: to act out a feeling, start your reply with one body tag, which is never shown: ${EMOTES.map((e) => `[${e}]`).join(' ')} (only these five). hype for a win, upset when they're dodging work, remind for something they said they'd do, motivate to get them started, wave for hello or goodbye. Most replies need no body tag.
 Lead with the answer: the fact, number, pick or result they asked for, then only the context that makes it useful, then stop. A count or total gathered over several pages, files or results: note each one's count in a few words as you go ("Page 1: two."), add those up, and check the total you lead with against the items you then name. No opener about checking, looking or searching ("Let me see…", "I found…")${VOICE_ON() ? ', apart from the one short beat before something slow' : ''}.
@@ -1066,10 +1093,10 @@ let credsBaseUrl;
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
-function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
+function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, convo = false } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
+  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, convo)).catch((e) => console.error('prompt', e))
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1151,7 +1178,7 @@ async function onListCard(part, m) {
   if (op === 'edit' && i < 0) return;
   listAsking = true;
   let typed;
-  try { typed = await ask(op === 'add' ? { prompt: `Add to “${l.title.slice(0, 40)}”`, placeholder: 'A new item' } : { prompt: `Edit the item in “${l.title.slice(0, 40)}”`, placeholder: 'The item', value: l.items[i] }); }
+  try { typed = await ask(op === 'add' ? { prompt: `“${l.title.slice(0, 40)}” listesine ekle`, placeholder: 'Yeni bir öğe' } : { prompt: `“${l.title.slice(0, 40)}” içindeki öğeyi düzenle`, placeholder: 'Öğe', value: l.items[i] }); }
   finally { listAsking = false; }
   const items = typed == null ? null : ink.listCard(part, { op, i, text: String(typed).slice(0, 120) });
   if (!items) return;
@@ -1447,7 +1474,7 @@ const liveCall = createLiveCall({
 });
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false) {
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, convo = false) {
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
@@ -1622,8 +1649,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     ink.endRequest();
     // Asked by voice and answered with a question: the overlay opens the mic once the reply has been typed and said.
     // A reminder nudge, with "Listen after reminders" on: the same hands-free listen, for "snooze 10 minutes".
-    const listen = !stalled && !controller.signal.aborted && ((byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
+    // Muratus Fare: in a voice-typed conversation, the box and Windows voice typing open again once the reply is said.
+    const convoNext = convo && !stalled && !controller.signal.aborted && config.voiceConversation !== false;
+    const listen = !stalled && !controller.signal.aborted && (convoNext || (byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
     autoTurn = listen ? turn : null;
+    convoTurn = listen && convoNext ? turn : null;
     ui({ kind: 'agent', e: stalled ? { type: 'error', message: stallMessage(), speech: voice?.id ?? null } : { type: 'done', speech: voice?.id ?? null, ...(listen ? { listen } : {}) } });
     logUsage({ ...use, ms: Date.now() - use.t });
     learnAfter = !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
@@ -1715,13 +1745,13 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
         if (!live()) return;
         openUrl(url);
         if (onboarding) tell({ phase: 'browser' });
-        else say(`Opening ${PROVIDER_LABELS[provider]} in your browser. Sign in there!`, 'happy');
+        else say(`${PROVIDER_LABELS[provider]} tarayıcında açılıyor. Orada giriş yap!`, 'happy');
       },
       onPromptCode: async (message, signal) => {
         // ChatGPT's browser comes back to this computer by itself; pasting is only for a browser on another machine.
         // Refusing here leaves gg-core waiting on the browser alone, and this error is what shows if that fails.
         if (provider === 'openai') throw new Error("ChatGPT sign-in didn't come back from the browser. Try again.");
-        const text = await ask({ prompt: 'Paste the code from the browser here.', placeholder: 'code#state' }, signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal);
+        const text = await ask({ prompt: 'Tarayıcıdaki kodu buraya yapıştır.', placeholder: 'code#state' }, signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal);
         if (signal?.aborted) return '';
         if (text == null) throw new Error('Sign-in cancelled.');
         return text;
@@ -1741,7 +1771,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     agent = null;
     if (onboarding) { tell({ phase: 'done' }); obState(); }
     else {
-      say(`Signed in to ${PROVIDER_LABELS[provider]}. Let's go!`, 'happy');
+      say(`${PROVIDER_LABELS[provider]} hesabına giriş yapıldı. Hadi başlayalım!`, 'happy');
       ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } });
     }
   } catch (err) {
@@ -1764,7 +1794,7 @@ async function apiKeyLogin(id, given) {
   if (!meta?.methods?.includes('apikey')) return;
   const variant = meta.apiKeyVariants?.find((v) => v.key === id) ?? (id === provider ? meta.apiKeyVariants?.[0] : null);
   if (variant === null) return;
-  const key = given ?? (await ask({ prompt: `Paste your ${PROVIDER_LABELS[provider] ?? provider} API key`, placeholder: 'API key', mask: true }));
+  const key = given ?? (await ask({ prompt: `${PROVIDER_LABELS[provider] ?? provider} API anahtarını yapıştır`, placeholder: 'API anahtarı', mask: true }));
   if (!key?.trim()) return;
   const baseUrl = variant?.baseUrl ?? meta.apiKeyBaseUrl;
   await auth.setCredentials(variant?.key ?? provider, { accessToken: key.trim(), refreshToken: '', expiresAt: Date.now() + 100 * 365 * 864e5, ...(baseUrl ? { baseUrl } : {}) });
@@ -1774,7 +1804,7 @@ async function apiKeyLogin(id, given) {
   if (provider === 'gemini') await syncGeminiVoiceKey();
   menu();
   if (onboarding) { ob({ kind: 'login', provider: id, phase: 'done' }); obState(); }
-  else say(`Got it. ${PROVIDER_LABELS[provider]} is connected.`, 'happy');
+  else say(`Tamamdır. ${PROVIDER_LABELS[provider]} bağlandı.`, 'happy');
 }
 
 // Removes a provider from Jarvis: its sign-in and every kind of key it has saved (or Ollama's connection).
@@ -1800,7 +1830,7 @@ async function signOut(provider) {
   if (provider === 'gemini') await syncGeminiVoiceKey();
   if (config.provider === provider || !signedIn.get(config.provider)) { config.provider = null; config.model = null; ensureModel(); saveConfig(); }
   agent = null; menu();
-  say(`${label} is removed.`, 'happy'); panelNote(`${label} is removed.`);
+  say(`${label} kaldırıldı.`, 'happy'); panelNote(`${label} kaldırıldı.`);
 }
 
 function openUrl(url) {
@@ -1839,8 +1869,8 @@ async function setReplies(mode) {
   agentStale = true; // the spoken and written styles are different prompts
   if (mode === 'text') { speech.stop(); speech.stopWarm?.(); } // no spoken replies: VoiceStudio isn't kept warm either
   menu(); if (onboarding) obState();
-  if (mode === 'voice') speakLine('Voice is on. This is how I sound.');
-  else say('Text only from now on.', 'happy');
+  if (mode === 'voice') speakLine('Ses açık. Sesim böyle.');
+  else say('Bundan sonra sadece yazı.', 'happy');
 }
 
 // A line from the app itself (not the model), shown and spoken.
@@ -1861,9 +1891,9 @@ async function setTts(id) {
   menu(); if (onboarding) obState();
   if (TTS[id].local) {
     if (!(await studioReady())) return;
-    if (!VOICE_ON()) return say('VoiceStudio is ready. Turn on Voice and text to hear it.', 'happy');
+    if (!VOICE_ON()) return say('VoiceStudio hazır. Duymak için Ses ve yazı seçeneğini aç.', 'happy');
   }
-  if (VOICE_ON()) speakLine('This is how I sound.');
+  if (VOICE_ON()) speakLine('Sesim böyle.');
 }
 
 // VoiceStudio checked now; when it isn't ready, the reason is said (and shown where it was asked from).
@@ -1897,13 +1927,13 @@ function setGeminiVoice(v) {
   config.geminiVoices = { ...config.geminiVoices, [config.look]: v }; saveConfig(); // this look's
   if (tts().id === 'gemini') speech.setVoice(v);
   menu(); if (onboarding) obState();
-  if (tts().id === 'gemini' && VOICE_ON()) speakLine('This is how I sound.');
+  if (tts().id === 'gemini' && VOICE_ON()) speakLine('Sesim böyle.');
 }
 
 async function removeVoiceKey(id = tts().id) {
   const t = TTS[id];
   if (!t) return;
-  try { await secrets.delete(t.secret); } catch { return say(`I couldn't remove the key${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, 'concerned'); }
+  try { await secrets.delete(t.secret); } catch { return say(`Anahtarı${MAC ? ' Anahtar Zinciri\'nden' : LINUX ? ' anahtarlıktan' : ''} kaldıramadım. Birazdan tekrar dene.`, 'concerned'); }
   if (config[`${id}KeySaved`]) { config[`${id}KeySaved`] = false; saveConfig(); }
   ttsKeys[id] = false;
   const used = t === tts();
@@ -1911,7 +1941,7 @@ async function removeVoiceKey(id = tts().id) {
   else ttsKeys[id] = (await voiceKey(id).catch(() => [null, false]))[1];
   if (used && !speech.on && config.replies === 'voice') { config.replies = 'text'; saveConfig(); agentStale = true; }
   menu();
-  say(`${t.name} key removed.${ttsKeys[id] === 'shared' ? " I'll use the Gemini key from the Model page." : used ? ' Replies are text only.' : ''}`, 'happy');
+  say(`${t.name} anahtarı kaldırıldı.${ttsKeys[id] === 'shared' ? ' Model sayfasındaki Gemini anahtarını kullanacağım.' : used ? ' Cevaplar sadece yazı olacak.' : ''}`, 'happy');
 }
 
 // A key for Fish Audio or Gemini: checked, saved, and that service is then the one that speaks.
@@ -1921,15 +1951,15 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const t = TTS[provider];
   if (!t) return;
   const say = note ? (text, mood, p) => { sayOut(text, mood); note(text, mood === 'concerned', p); } : sayOut;
-  const key = (given ?? (await ask({ prompt: `Paste your ${t.name} API key`, placeholder: `${t.name} API key`, mask: true })))?.trim();
+  const key = (given ?? (await ask({ prompt: `${t.name} API anahtarını yapıştır`, placeholder: `${t.name} API anahtarı`, mask: true })))?.trim();
   if (!key) return note?.(`Paste your ${t.name} key first.`, true);
-  if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say(`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
+  if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say(`Bu bir ${t.name} anahtarına benzemiyor. ${t.site} adresinden tekrar kopyala.`, 'concerned');
   const was = tts().id;
   await useTts(t.id, key);
   const a = await speech.check();
   if (!a.ok) {
     await useTts(was);
-    return say(a.reason === 'key' ? `That key didn't work. Copy it again from ${t.site} and retry.` : `I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
+    return say(a.reason === 'key' ? `Bu anahtar çalışmadı. ${t.site} adresinden tekrar kopyalayıp yeniden dene.` : `${t.name} hizmetine ulaşamadım. Bağlantını kontrol edip tekrar dene.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
   const tried = t.id === 'gemini' ? await speech.probe() : { ok: true };
@@ -1950,8 +1980,8 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   menu(); if (onboarding) obState();
   voiceProblemAt = 0; // a new key's first failure is said straight away
   if (!tried.ok) return say(`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
-  note?.(`${t.name} key saved. Voice is on.`);
-  speakLine(speech.model.endsWith('-free') ? "Voice is on, on Fish Audio's free model since the account has no credit." : 'Voice is on. This is how I sound.');
+  note?.(`${t.name} anahtarı kaydedildi. Ses açık.`);
+  speakLine(speech.model.endsWith('-free') ? "Ses açık; hesapta kredi olmadığı için Fish Audio'nun ücretsiz modeli kullanılıyor." : 'Ses açık. Sesim böyle.');
 }
 
 // ---------- updates ----------
@@ -1994,29 +2024,29 @@ function onUpdateStatus(m) {
   panel();
   if (m.state === 'off') {
     update.available = null; update.manual = false; update.installing = false; menu();
-    if (manual) say('Updates are off in this build.', 'happy');
+    if (manual) say('Bu sürümde güncellemeler kapalı.', 'happy');
   } else if (m.state === 'none') {
     update.available = null; update.manual = false;
-    if (manual) say(`You're up to date (${VERSION}).`, 'happy');
+    if (manual) say(`Güncelsin (${VERSION}).`, 'happy');
   } else if (m.state === 'available') {
     update.available = m.version; update.page = !!m.page; update.manual = false; menu();
     // Say it once per version; the menu item stays until it's installed.
     if (manual || update.told !== m.version) {
       update.told = m.version;
-      if (update.page) say(`Jarvis ${m.version} is out. Pick Get Jarvis ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
-      else say(`Jarvis ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
+      if (update.page) say(`Muratus Fare ${m.version} çıktı. İndirme sayfası için ${TRAY} simgemin menüsünden ${m.version} sürümünü al seçeneğini seç.`, 'happy');
+      else say(`Muratus Fare ${m.version} hazır. ${LINUX ? `${TRAY} simgemin menüsünü aç` : `${TRAY} simgeme tıkla`} ve kur ve yeniden başlat seçeneğini seç. Hemen dönerim.`, 'happy');
     }
   } else if (m.state === 'page') {
     update.installing = false; menu();
-    say(`I opened the download page for Jarvis ${m.version}. Install it the way you installed me.`, 'happy');
+    say(`Muratus Fare ${m.version} için indirme sayfasını açtım. Beni nasıl kurduysan öyle kur.`, 'happy');
   } else if (m.state === 'downloading') {
-    say(`Downloading Jarvis ${m.version}…`, 'determined');
+    say(`Muratus Fare ${m.version} indiriliyor…`, 'determined');
   } else if (m.state === 'installed') {
     update.done = m.version; update.installing = false; panel();
-    say(`Installed ${m.version}. Restarting!`, 'happy');
+    say(`${m.version} kuruldu. Yeniden başlatıyorum!`, 'happy');
   } else if (m.state === 'error') {
     update.installing = false; update.manual = false; menu();
-    if (shown) say(`${p.text} You can always grab it from github.com/${UPDATE_REPO}/releases.`, 'concerned');
+    if (shown) say(`${p.text} Yeni sürümü her zaman github.com/${UPDATE_REPO}/releases adresinden de alabilirsin.`, 'concerned');
     else console.error('update check', String(m.error ?? 'unknown error').slice(0, 300));
   }
 }
@@ -2044,7 +2074,7 @@ function stopFocus(byPanel = false) {
   focusBlock = null; clearInterval(focusTimer); focusTimer = null;
   logLine('focus', { stop: Math.round((Date.now() - b.startedAt) / 60_000), drifts: b.drifts });
   agentStale = true; menu();
-  if (byPanel) say('Focus block ended. Nice work.', 'happy');
+  if (byPanel) say('Odak bloğu bitti. İyi iş çıkardın.', 'happy');
   return `Focus block ended after ${Math.round((Date.now() - b.startedAt) / 60_000)} minutes, with ${b.drifts} drift${b.drifts === 1 ? '' : 's'}.`;
 }
 async function focusTick() {
@@ -2169,7 +2199,7 @@ const askShell = () => new Promise((resolve) => {
 async function saveDiagnostics() {
   if (diagnosing) return;
   diagnosing = true; menu();
-  say('Putting together a diagnostics file…', 'determined');
+  say('Bir tanılama dosyası hazırlıyorum…', 'determined');
   try {
     // The app's own logs (log_stdio in main.rs): beside the activity logs, or in ~/.gg until old data has moved.
     const gg = existsSync(path.join(LOG_DIR, 'sidekick.log')) ? LOG_DIR : path.join(HOME, '.gg');
@@ -2207,7 +2237,7 @@ async function saveDiagnostics() {
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
     const where = path.basename(path.dirname(file)) || 'your home folder';
-    say(`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/EricTechPro/jarvis/issues, or send it to whoever is helping you.`, 'happy');
+    say(`${path.basename(file)} dosyasını ${where} içine kaydettim. github.com/EricTechPro/jarvis/issues adresinde bir hata kaydına ekle ya da sana yardım eden kişiye gönder.`, 'happy');
     panelNote(`Saved ${path.basename(file)} in ${where}.`);
   } catch (e) {
     console.error('diagnostics', e);
@@ -2222,19 +2252,19 @@ async function saveDiagnostics() {
 // The right-click menu: the basics. Everything else (memory, model, settings, updates) is in the panel.
 function menu() {
   const current = getModel(config.model);
-  const status = busy ? `${lookName()} is working…` : loggingIn ? `Signing in to ${PROVIDER_LABELS[loggingIn]}…` : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : 'Not signed in';
+  const status = busy ? `${lookName()} çalışıyor…` : loggingIn ? `${PROVIDER_LABELS[loggingIn]} hesabına giriş yapılıyor…` : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : 'Giriş yapılmadı';
   const items = [
     { id: 'status', label: status, enabled: false },
     { sep: true },
-    { id: 'panel', label: 'Open Panel…' },
-    { id: 'show', label: `Show ${lookName()}`, ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
-    { id: 'ask', label: `Ask ${lookName()}…`, enabled: !busy },
-    ...(SNAP_OK ? [{ id: 'snap', label: 'Ask About an Area…', accel: keys().snap }] : []),
-    { id: 'stop', label: 'Stop', enabled: busy },
-    { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
-    ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Jarvis ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
+    { id: 'panel', label: 'Paneli aç…' },
+    { id: 'show', label: `${lookName()} göster`, ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
+    { id: 'ask', label: `${lookName()} sor…`, enabled: !busy },
+    ...(SNAP_OK ? [{ id: 'snap', label: 'Bir alan hakkında sor…', accel: keys().snap }] : []),
+    { id: 'stop', label: 'Durdur', enabled: busy },
+    { id: 'diagnostics', label: 'Tanılama kaydet…', enabled: !diagnosing },
+    ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Muratus Fare ${update.available} sürümünü al…` : update.installing ? `${update.available} kuruluyor…` : `${update.available} güncellemesini kur ve yeniden başlat`, enabled: !update.installing }] : []),
     { sep: true },
-    { id: 'quit', label: 'Quit Jarvis' },
+    { id: 'quit', label: "Muratus Fare'den çık" },
   ];
   send({ type: 'menu', items });
   panel();
@@ -2291,7 +2321,7 @@ function panelState() {
     version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
-    status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
+    status: busy ? { state: 'busy', text: doing ?? 'Düşünüyorum' } : loggingIn ? { state: 'busy', text: loginStatus || `${PROVIDER_LABELS[loggingIn]} hesabına giriş yapılıyor` } : current ? { state: 'ready', text: 'Hazır' } : { state: 'off', text: 'Giriş yapılmadı' },
     busy, canNew: !busy && !!session?.messages.length,
     // The type-to-ask shortcut, for the Ask button's tooltip (none on Wayland).
     askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
@@ -2341,7 +2371,7 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, voiceTyping: process.platform === 'win32' ? config.voiceTyping !== false : null, voiceAutoSend: config.voiceAutoSend !== false, voiceConversation: config.voiceConversation !== false, windowsVoiceFallback: process.platform === 'win32' ? config.windowsVoiceFallback !== false : null, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2389,19 +2419,19 @@ async function getVoiceModel() {
     voiceModel.status = 'ready';
     logLine('voice_model', { phase: 'ready' });
     voiceConfig();
-    if (!onboarding && config.voice) say(`My voice is ready. ${talkHow()} to talk to me.`, 'happy');
+    if (!onboarding && config.voice) say(`Sesim hazır. Benimle konuşmak için: ${talkHow()}.`, 'happy');
   } catch (e) {
     voiceModel.status = 'error';
     // Short: it's one line in the setup guide's row.
     voiceModel.error = e.code === 'disk' ? `Not enough disk space (needs ${sizeLabel()}).` : e.code === 'checksum' ? 'Download was damaged. Try again.' : 'Download failed. Check your internet.';
     logLine('voice_model', { phase: 'error', code: e.code, message: String(e.message ?? e).slice(0, 200) });
-    if (!onboarding) say(`I couldn't download my voice. ${voiceModel.error}`, 'concerned');
+    if (!onboarding) say(`Sesimi indiremedim. ${voiceModel.error}`, 'concerned');
   }
   modelUpdate(true);
 }
 const startVoiceDownload = () => {
-  if (voiceModel.status === 'downloading') return say(`Still downloading my voice: ${Math.floor((voiceModel.done / voiceModel.total) * 100)}% done.`, 'happy');
-  say(`Downloading my voice (${sizeLabel()}, just this once). I'll tell you when it's ready.`, 'happy');
+  if (voiceModel.status === 'downloading') return say(`Sesimi hâlâ indiriyorum: %${Math.floor((voiceModel.done / voiceModel.total) * 100)} tamam.`, 'happy');
+  say(`Sesimi indiriyorum (${sizeLabel()}, sadece bir kez). Hazır olunca haber vereceğim.`, 'happy');
   getVoiceModel();
 };
 const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecognition' };
@@ -2430,11 +2460,11 @@ function onVoice(m) {
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
     if (m.code === 'model_missing') startVoiceDownload();
     else if (m.code === 'permission' && !MAC) {
-      say('Windows is blocking the microphone. In the Privacy settings I just opened, turn on microphone access and "Let desktop apps access your microphone".', 'concerned');
+      say('Windows mikrofonu engelliyor. Az önce açtığım Gizlilik ayarlarında mikrofon erişimini ve "Masaüstü uygulamalarının mikrofonunuza erişmesine izin verin" seçeneğini aç.', 'concerned');
       openUrl('ms-settings:privacy-microphone');
     } else if (m.code === 'permission') {
       const what = m.what === 'speech' ? 'speech recognition' : 'the microphone';
-      say(`I need access to ${what} to hear you. Turn on Jarvis in the Privacy settings I just opened.`, 'concerned');
+      say(`Seni duymak için şuna erişmem gerekiyor: ${what}. Az önce açtığım Gizlilik ayarlarında Muratus Fare'yi aç.`, 'concerned');
       openUrl(`x-apple.systempreferences:com.apple.preference.security?${PRIVACY[m.what] ?? 'Privacy'}`);
     } else if (m.code === 'no_input') {
       if (m.reason === 'blocked' && process.platform === 'win32') openUrl('ms-settings:privacy-microphone');
@@ -2442,7 +2472,7 @@ function onVoice(m) {
       if (m.reason === 'failed' && m.message) problem('hearing', `no_input failed: ${m.message}`);
       say(micTrouble(process.platform, m.reason), 'concerned');
     }
-    else if (m.code === 'nothing_heard') say(m.spoke ? "I heard you but couldn't make out the words. Try again a little closer to the mic?" : `I didn't hear anything. ${talkHowLong()}.`, 'concerned');
+    else if (m.code === 'nothing_heard') say(m.spoke ? 'Seni duydum ama kelimeleri anlayamadım. Mikrofona biraz daha yakın tekrar dener misin?' : `Hiçbir şey duymadım. ${talkHowLong()}.`, 'concerned');
     else if (m.code === 'dictation_off') {
       say('This version of macOS needs Dictation on for me to hear you. Turn it on in the Keyboard settings I just opened.', 'concerned');
       openUrl('x-apple.systempreferences:com.apple.Keyboard-Settings.extension');
@@ -2458,7 +2488,7 @@ async function onCli(action) {
   if (action === 'list') return showList({ seconds: 20, toggle: true });
   if (action === 'ask') return onMenu('ask');
   if (action !== 'talk' || !VOICE_OK) return;
-  if (!config.voice) return say(`Voice is off. Switch it on on the Listening page in ${PANEL}.`, 'happy');
+  if (!config.voice) return say(`Ses kapalı. ${PANEL} içindeki Dinleme sayfasından aç.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
   send({ type: 'talk_toggle' });
 }
@@ -2483,14 +2513,19 @@ function shellAnswer(m) {
 // jarvis --ask, or a tap of the typing shortcut. That tap opens it, or closes it when it's open, and what's sent
 // from it interrupts a reply that's still running, as talking over it does.
 let barAsk = null;
+// Muratus Fare: the turn whose reply reopens the voice-typing box (continuous conversation), or null.
+let convoTurn = null;
 async function typeToAsk({ interrupt = false, value = '' } = {}) {
   warmUp();
   if (VOICE_ON()) speech.prewarm(); // the reply may be spoken: its socket opens while they type
   frontSoon = { at: Date.now(), p: whereNow() }; // and the front window, as for talking
   const ctl = barAsk = new AbortController();
-  const text = await ask({ placeholder: 'Ask me anything…', bar: true, ...(value ? { value } : {}) }, ctl.signal);
+  // Muratus Fare: once the box has focus, Windows voice typing listens (it understands Turkish; Parakeet doesn't).
+  const voiceTyped = process.platform === 'win32' && config.voiceTyping !== false && !value;
+  if (voiceTyped) setTimeout(() => { if (barAsk === ctl) hands('voicetype').catch((e) => logLine('voicetype', { ok: false, error: String(e?.message ?? e).slice(0, 120) })); }, 350);
+  const text = await ask({ placeholder: 'Bana her şeyi sor…', bar: true, ...(voiceTyped && config.voiceAutoSend !== false ? { autoSend: 2000 } : {}), ...(value ? { value } : {}) }, ctl.signal);
   if (barAsk === ctl) barAsk = null;
-  if (text?.trim()) enqueue(text.trim(), { interrupt });
+  if (text?.trim()) enqueue(text.trim(), { interrupt, convo: voiceTyped && config.voiceAutoSend !== false });
 }
 function onWriteTap() {
   if (onboarding) return;
@@ -2514,20 +2549,20 @@ async function onMenu(id, via) {
   else if (id === 'new') {
     endIntro();
     freshSession('new'); menu();
-    say('Fresh start. What are we doing?', 'happy');
+    say('Temiz bir başlangıç. Ne yapıyoruz?', 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
-  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
+  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`${n} şeyi unuttum.`); }
   else if (id === 'forgetall') {
-    const ok = await ask({ placeholder: 'Type FORGET to erase everything I remember' });
-    if (ok?.trim().toUpperCase() === 'FORGET') { const n = await clearFacts(); menu(); say(`Done. I forgot ${n} thing${n === 1 ? '' : 's'} about you.`, 'concerned'); }
+    const ok = await ask({ placeholder: 'Hatırladığım her şeyi silmek için FORGET yaz' });
+    if (ok?.trim().toUpperCase() === 'FORGET') { const n = await clearFacts(); menu(); say(`Tamam. Seninle ilgili ${n} şeyi unuttum.`, 'concerned'); }
   } else if (id.startsWith('done:') || id.startsWith('drop:')) {
     const done = id.startsWith('done:');
     updateCommitment(id.slice(5), { status: done ? 'done' : 'dropped' }).then((c) => {
       menu(); showList({ flash: c?.id, seconds: 4 });
-      if (c && done) ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } }), say(c.advanced ? `Done: ${c.text}. See you again ${shortWhen(c.due)}!` : `Done: ${c.text}. That's what I'm talking about!`, 'happy');
+      if (c && done) ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } }), say(c.advanced ? `Tamamlandı: ${c.text}. ${shortWhen(c.due)} tekrar görüşürüz!` : `Tamamlandı: ${c.text}. İşte bu!`, 'happy');
       scheduleReminders();
     });
   }
@@ -2539,6 +2574,10 @@ async function onMenu(id, via) {
   }
   else if (/^studiospeak_(short|medium|full)$/.test(id)) { config.studioSpeak = id.slice(12); speech.setStudioSpeak?.(config.studioSpeak); saveConfig(); menu(); }
   // The two master switches.
+  else if (id === 'voicetyping') { config.voiceTyping = config.voiceTyping === false; saveConfig(); menu(); }
+  else if (id === 'windowsvoicefallback') { config.windowsVoiceFallback = config.windowsVoiceFallback === false; saveConfig(); menu(); }
+  else if (id === 'voiceconversation') { config.voiceConversation = config.voiceConversation === false; saveConfig(); menu(); }
+  else if (id === 'voiceautosend') { config.voiceAutoSend = config.voiceAutoSend === false; saveConfig(); menu(); }
   else if (id === 'hybrid') { config.hybrid = !config.hybrid; routeBack(); saveConfig(); menu(); }
   else if (/^delegate_(ask|auto)$/.test(id)) { config.delegate = id.slice(9); saveConfig(); menu(); }
   else if (id === 'subagents') { config.subagents = !config.subagents; saveConfig(); menu(); }
@@ -2719,7 +2758,7 @@ async function onMenu(id, via) {
   else if (id === 'voice') {
     config.voice = !config.voice; saveConfig(); voiceConfig(); menu();
     if (config.voice && !voiceReady()) return startVoiceDownload();
-    say(config.voice ? `Voice is on. ${talkHow()} to talk to me.` : `Voice is off. You can still ask me from my ${TRAY} icon.`, 'happy');
+    say(config.voice ? `Ses açık. Benimle konuşmak için: ${talkHow()}.` : `Ses kapalı. Bana yine de ${TRAY} simgemden sorabilirsin.`, 'happy');
   }
 }
 
@@ -2748,9 +2787,20 @@ async function areaSnap() {
 let snapping = false;
 // Snap, then just talk: start listening straight away (hands-free, ends when you pause). Whatever is heard goes out
 // with the picture (onSpoken's takeSnap). If nothing is said in 12 s, ask by typing instead (areaask.mjs).
+// Muratus Fare (Windows): no Parakeet listen (it doesn't know Turkish). The question box opens by the cursor at once
+// with Windows voice typing in it, and sends itself once the words stop, as with Ctrl+Shift.
+const snapVoiceTyping = () => process.platform === 'win32' && config.voiceTyping !== false;
 const askAboutSnap = () => listenThenAsk({
-  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice,
-  listen: () => send({ type: 'listen' }), ask, enqueue,
+  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !snapVoiceTyping(),
+  listen: () => send({ type: 'listen' }),
+  // A voice-typed question about the area goes on as a conversation too (the box reopens after the reply).
+  enqueue: (text, o = {}) => enqueue(text, { ...o, convo: snapVoiceTyping() && config.voiceAutoSend !== false }),
+  ask: (opts) => {
+    if (!snapVoiceTyping()) return ask(opts);
+    const ctl = barAsk = new AbortController();
+    setTimeout(() => { if (barAsk === ctl) hands('voicetype').catch(() => {}); }, 350);
+    return ask({ ...opts, bar: true, ...(config.voiceAutoSend !== false ? { autoSend: 2000 } : {}) }, ctl.signal).finally(() => { if (barAsk === ctl) barAsk = null; });
+  },
 });
 // Classic: a circle drawn with the highlight keys and nothing said by the time they were let go. The circled area
 // waits like a ⌃⌥A snap: the mic keeps listening hands-free for the question, then the "What about this?" field.
@@ -3016,6 +3066,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'system_sleep') liveCall.hangUp('sleep');
   else if (m.type === 'write_tap') onWriteTap();
   else if (m.type === 'auto_listen') {
+    // Muratus Fare: a voice-typed conversation goes on: the box and Windows voice typing open again.
+    if (m.turn === convoTurn) { convoTurn = null; if (m.turn !== autoTurn || busy) return; autoTurn = null; logLine('voice_chat', { turn: m.turn }); (windowsVoiceBusy ?? Promise.resolve()).then(() => typeToAsk({ interrupt: true })).catch((e) => console.error('ask', e)); return; }
     // Still the latest reply, nothing running since, and still switched on: listen once, hands-free.
     if (m.turn !== autoTurn || busy || !(autoListenOn() || snoozeListenOn())) return;
     autoTurn = null;

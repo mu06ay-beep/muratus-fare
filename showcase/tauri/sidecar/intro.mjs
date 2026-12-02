@@ -8,7 +8,7 @@ export const QUESTIONS = 4;
 const NOTE = '[Getting to know you: a note from the app, not typed by the user]';
 
 // me: its own name, its look's (JARVIS, Sarah…).
-export const opener = (name, me = 'JARVIS') => `Hi ${name}, I'm ${me}! I'm here to help you get things done and keep you on track, whatever you're going for. I'm just curious about you, so I've got four quick questions. What are you working on these days?`;
+export const opener = (name, me = 'Muratus Fare') => `Merhaba ${name}, ben ${me}! İşlerini halletmene ve hedefin ne olursa olsun yolunda kalmana yardım etmek için buradayım. Seni merak ediyorum, o yüzden dört kısa sorum var. Bu aralar ne üzerinde çalışıyorsun?`;
 
 const RULES = (name) => `This is a short, relaxed get-to-know-you chat; ${name} just set you up. Be a curious friend who happens to be a little pixel creature on their screen, not an interviewer or a coach. You want the general shape of their days: what they do, what they're working on or learning, the apps and projects they live in (by name), and ONE real goal in their words (a launch, a number, a deadline, a thing they want to exist; doing their job well is a full answer, never push for a bigger dream). Never assume they run a business. Never ask about their personal life, what's blocking them, how they'll get there, or their name. No tools this chat. Keep it in bubbles: no "- " lines, no dashes of any kind.
 SKIPPING: if they want to skip, stop or get out of this chat (any words, any language), let them: ONE short friendly line with no question in it, and nothing else. Don't argue or ask why.
@@ -48,7 +48,7 @@ export const wantsSkip = (text) => /^\s*(?:(?:please\s+)?(?:skip|stop|cancel|qui
 export const endsChat = (reply) => !/\?/.test(plain(reply));
 
 /** The question in a reply, for the answer box's placeholder: the last sentence ending in "?". */
-export function questionIn(reply, fallback = 'Type your answer…') {
+export function questionIn(reply, fallback = 'Cevabını yaz…') {
   const text = String(reply ?? '').replace(/^\s*\[\w+\]\s*/, '').replace(/\s+/g, ' ').trim();
   let q = text.match(/[^.!?]*\?/g)?.at(-1)?.replace(/^[^\p{L}\p{N}]+/u, '').trim();
   // Too long for the box ("Okay, last one: have you used X before, like A, B or C?"): keep the question itself.
@@ -80,15 +80,15 @@ const GOAL = /\b(goal|want(?:s|ed)? to|aim|aiming|launch|build|grow|finish|reach
 /** The fact that reads most like their goal, or null. */
 export const goalFrom = (facts = []) => facts.map((f) => String(f.text ?? f)).find((t) => GOAL.test(t)) ?? null;
 /** The tour's beats: three tickets and, with a goal, its medal. mac: whether the how-to ticket can use words on screen. */
-export function tourBeats(name, me = 'JARVIS', goal = null, { mac = true } = {}) {
+export function tourBeats(name, me = 'Muratus Fare', goal = null, { mac = true } = {}) {
   const ask = (value) => ({ do: 'ask', value });
   const beats = [
-    { say: `[warm] Okay ${name}, here's what I can do. Tap one to try it.`, marks: [{ kind: 'ticket', n: 1, title: 'Show you how', text: "Ask how to do something in an app and I'll draw each step right on your screen.", label: 'Try it', action: ask(mac ? 'How do I take a screenshot on this Mac?' : 'How do I change my wallpaper?') }] },
-    { say: "I can sketch out anything you're curious about.", marks: [{ kind: 'ticket', n: 2, title: 'Explain it', text: 'Graphs, timelines, molecules, even little 3D models, drawn while I talk.', label: 'Try it', action: ask('Explain compound interest with a graph') }] },
-    { say: "And I'll keep you to what you say you'll do.", marks: [{ kind: 'ticket', n: 3, title: 'Keep you on track', text: "Tell me what you'll do and when, and I'll nudge you.", label: 'Try it', action: ask('Remind me in 10 minutes to stretch') }] },
+    { say: `[warm] Tamam ${name}, işte yapabildiklerim. Denemek için birine dokun.`, marks: [{ kind: 'ticket', n: 1, title: 'Nasıl yapıldığını göstereyim', text: 'Bir uygulamada bir şeyin nasıl yapıldığını sor, her adımı ekranına çizeyim.', label: 'Dene', action: ask(mac ? "Bu Mac'te nasıl ekran görüntüsü alırım?" : 'Masaüstü arka planımı nasıl değiştiririm?') }] },
+    { say: 'Merak ettiğin her şeyi çizerek anlatabilirim.', marks: [{ kind: 'ticket', n: 2, title: 'Anlatayım', text: 'Grafikler, zaman çizelgeleri, moleküller, hatta küçük 3B modeller; konuşurken çizerim.', label: 'Dene', action: ask('Bileşik faizi bir grafikle anlat') }] },
+    { say: 'Ve yapacağını söylediğin şeyleri takip ederim.', marks: [{ kind: 'ticket', n: 3, title: 'Seni yolunda tutayım', text: 'Ne yapacağını ve ne zaman yapacağını söyle, ben sana hatırlatırım.', label: 'Dene', action: ask('10 dakika sonra bana esnemeyi hatırlat') }] },
   ];
   const g = goal && String(goal).replace(/\s+/g, ' ').trim().slice(0, 110);
-  if (g) beats.push({ say: `[bright] And this is what we're going for. I'm in, ${name}.`, marks: [{ kind: 'medal', title: 'your goal', text: g }, { kind: 'emote', name: 'hype' }] });
+  if (g) beats.push({ say: `[bright] Ve işte hedefimiz. Ben varım, ${name}.`, marks: [{ kind: 'medal', title: 'hedefin', text: g }, { kind: 'emote', name: 'hype' }] });
   return beats.map((b) => ({ ...b, say: b.say.slice(0, 240) }));
 }
 
@@ -97,18 +97,18 @@ export function tourBeats(name, me = 'JARVIS', goal = null, { mac = true } = {})
 // Hardcoded content (no model call), plain draw beats like the tour above. The last beat only wraps up.
 export const SHOWCASE = ['web', 'graph', 'timeline', 'molecule', 'model', 'list'];
 const savings = (rate) => Array.from({ length: 16 }, (_, i) => [i * 2, Math.round(1000 * (1 + rate) ** (i * 2))]);
-export function showcaseBeats(name, me = 'JARVIS') {
+export function showcaseBeats(name, me = 'Muratus Fare') {
   const beats = [
-    { say: `[warm] Here's a quick look at what I can do, ${name}. First, I can search the web for you.`, marks: [{ kind: 'card', title: 'web search', heading: 'How tall is Everest?', text: '8,849 metres. China and Nepal agreed on that height together in 2020.', sources: [{ name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Mount_Everest' }, { name: 'BBC', url: 'https://www.bbc.com/news/world-asia-55218208' }] }] },
-    { say: 'I can turn numbers into graphs, like how saving grows.', marks: [{ kind: 'graph', title: '$1,000 over 30 years', x_range: [0, 30], plots: [{ points: savings(0.07), tone: 'accent', label: 'at 7%' }, { points: savings(0), tone: 'amber', label: 'under the bed' }] }] },
-    { say: 'Timelines, so history makes sense.', marks: [{ kind: 'timeline', title: 'the space race', events: [{ when: '1957', text: 'Sputnik' }, { when: '1961', text: 'First person in space' }, { when: '1969', text: 'Moon landing' }, { when: '1998', text: 'Space station' }] }] },
-    { say: 'Science too. This is caffeine, the stuff in your coffee.', marks: [{ kind: 'molecule', smiles: 'CN1C=NC2=C1C(=O)N(C)C(=O)N2C', label: 'caffeine' }] },
-    { say: 'And little 3D models, like Saturn and a moon.', marks: [{ kind: 'model', title: 'saturn', parts: [
-      { shape: 'sphere', size: [1, 1, 1], tone: 'amber', label: 'Saturn' },
-      { shape: 'torus', size: [2.1, 0.5, 2.1], rot: [24, 0, 10], tone: 'white', label: 'rings' },
+    { say: `[warm] İşte yapabildiklerime kısa bir bakış, ${name}. İlk olarak senin için internette arama yapabilirim.`, marks: [{ kind: 'card', title: 'internet araması', heading: 'Everest ne kadar yüksek?', text: "8.849 metre. Çin ve Nepal bu yükseklikte 2020'de birlikte anlaştı.", sources: [{ name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Mount_Everest' }, { name: 'BBC', url: 'https://www.bbc.com/news/world-asia-55218208' }] }] },
+    { say: 'Sayıları grafiğe çevirebilirim, mesela birikimin nasıl büyüdüğünü.', marks: [{ kind: 'graph', title: '30 yılda 1.000 $', x_range: [0, 30], plots: [{ points: savings(0.07), tone: 'accent', label: '%7 ile' }, { points: savings(0), tone: 'amber', label: 'yastık altında' }] }] },
+    { say: 'Zaman çizelgeleri de yaparım, tarih daha kolay anlaşılsın diye.', marks: [{ kind: 'timeline', title: 'uzay yarışı', events: [{ when: '1957', text: 'Sputnik' }, { when: '1961', text: 'Uzaydaki ilk insan' }, { when: '1969', text: 'Aya iniş' }, { when: '1998', text: 'Uzay istasyonu' }] }] },
+    { say: 'Bilim de. Bu kafein, kahvendeki madde.', marks: [{ kind: 'molecule', smiles: 'CN1C=NC2=C1C(=O)N(C)C(=O)N2C', label: 'kafein' }] },
+    { say: 'Ve küçük 3B modeller, mesela Satürn ve bir uydusu.', marks: [{ kind: 'model', title: 'satürn', parts: [
+      { shape: 'sphere', size: [1, 1, 1], tone: 'amber', label: 'Satürn' },
+      { shape: 'torus', size: [2.1, 0.5, 2.1], rot: [24, 0, 10], tone: 'white', label: 'halkalar' },
       { shape: 'sphere', at: [1.5, 0.5, 0], size: [0.22, 0.22, 0.22], tone: 'sky', label: 'Titan' }] }] },
-    { say: "I'll plan things with you and keep you on track.", marks: [{ kind: 'list', title: 'this week', items: ['Finish the slides by Thursday', 'Call the dentist', 'Gym on Monday and Wednesday'] }] },
-    { say: `[bright] That's a taste. Ask ${me} for any of it, any time.`, marks: [{ kind: 'emote', name: 'hype' }] },
+    { say: 'Seninle plan yapar, seni yolunda tutarım.', marks: [{ kind: 'list', title: 'bu hafta', items: ['Sunumu perşembeye kadar bitir', 'Dişçiyi ara', 'Pazartesi ve çarşamba spor'] }] },
+    { say: `[bright] İşte küçük bir tadımlık. Bunların hepsini istediğin zaman benden isteyebilirsin.`, marks: [{ kind: 'emote', name: 'hype' }] },
   ];
   return beats.map((b) => ({ ...b, say: b.say.slice(0, 240) }));
 }

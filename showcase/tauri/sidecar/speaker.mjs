@@ -82,7 +82,7 @@ export function voiceProblemText(what, name) {
 }
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ fallback = null, emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
@@ -289,6 +289,17 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     stopAll();
     const id = `s${++seq}`, said = [];
     let ended = false, tries = 0, v = null, heard = false, done = false, beat = false, t0 = Date.now();
+    // Muratus Fare: once the service gives up, the rest of this reply (and what comes after) is said by the fallback voice.
+    let fb = null;
+    const toFallback = (texts) => {
+      if (!fallback || fb) return false;
+      fb = fallback(id);
+      if (!fb) return false;
+      log('speech_fallback', { id, sentences: texts.length });
+      for (const t of texts) fb.say(t);
+      if (ended) fb.end();
+      return true;
+    };
     // The face follows the voice: a sentence whose feeling differs from the last one's (speech.mjs cueFeel) is marked
     // with where it starts, in characters spoken so far (cues left out); the overlay times it by the audio played.
     let spoken = 0, feel = null;
@@ -299,10 +310,10 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     };
     const me = {
       id,
-      say(s) { if (done) return; mark(s); said.push(s); v.say(s); },
+      say(s) { if (fb) { said.push(s); fb.say(s); return; } if (done) return; mark(s); said.push(s); v.say(s); },
       /** Something slow is starting: a short beat, unless it's already said something. */
       beat() {
-        if (done || beat || said.length || heard) return false;
+        if (done || beat || said.length || heard || !beatPhrases.length) return false;
         beat = true;
         const phrase = pickBeat(), shippedBeat = shipped()?.get(phrase), chunks = beats.get(phrase);
         if (!shippedBeat && !chunks) { me.say(phrase); return true; }
@@ -312,8 +323,8 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
         else for (const pcm of chunks) emit({ kind: 'speech', id, rate: P.play ?? P.rate, pcm });
         return true;
       },
-      end() { if (done || ended) return; ended = true; v.end(); },
-      abort() { if (done) return; done = true; v?.abort(); if (current === me) current = null; },
+      end() { if (fb) { if (!ended) { ended = true; fb.end(); } return; } if (done || ended) return; ended = true; v.end(); },
+      abort() { fb?.abort(); fb = null; if (done) return; done = true; v?.abort(); if (current === me) current = null; },
     };
     // A reply that played to its end also says how much it said (without the voice cues), so the overlay can learn
     // how fast the voice talks and pace drawings to it.
@@ -350,8 +361,8 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
               if (ended) v.end();
               return;
             }
-            onProblem(err.message);
-          }
+            if (!toFallback(err.unsaid ?? said)) onProblem(err.message);
+          } else toFallback(err.unsaid ?? []);
           finish();
         },
       };

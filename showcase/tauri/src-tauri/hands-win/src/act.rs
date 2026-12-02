@@ -43,24 +43,45 @@ pub fn press_combo(mods: u8, vk: u16) {
 }
 
 /// "cmd+a", "shift+tab", "return", "*" (cmd is Ctrl).
-/// Muratus Fare: asks the window in front to use a Turkish input language (Turkish with whatever keyboard layout the
-/// user installed for it), so Windows voice typing listens in Turkish. False when no Turkish input is installed.
-pub fn turkish_input() -> bool {
+/// Muratus Fare: makes sure the window in front uses a Turkish input language (Turkish with whatever keyboard layout
+/// the user installed for it), so Windows voice typing listens in Turkish. Already Turkish: nothing is changed (a
+/// switch while voice typing opens closes it again). Otherwise it asks for the switch and waits until it has happened.
+/// Returns "already", "switched", "pending" (asked, not seen yet) or "none" (no Turkish input installed).
+pub fn turkish_input() -> &'static str {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_INPUTLANGCHANGEREQUEST};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST};
+    let lang_now = |h: HWND| {
+        let tid = unsafe { GetWindowThreadProcessId(h, None) };
+        (unsafe { GetKeyboardLayout(tid) }.0 as usize) & 0xFFFF
+    };
+    let h = front_hwnd();
+    if h.0.is_null() {
+        return "none";
+    }
+    if lang_now(h) == 0x041F {
+        return "already";
+    }
     let n = unsafe { GetKeyboardLayoutList(None) };
     if n <= 0 {
-        return false;
+        return "none";
     }
     let mut list = vec![HKL::default(); n as usize];
     let n = unsafe { GetKeyboardLayoutList(Some(&mut list)) }.max(0) as usize;
     // An input's low word is its language: 0x041F is Turkish.
-    let Some(tr) = list[..n.min(list.len())].iter().copied().find(|h| (h.0 as usize & 0xFFFF) == 0x041F) else { return false };
-    let h = front_hwnd();
-    if h.0.is_null() {
-        return false;
+    let Some(tr) = list[..n.min(list.len())].iter().copied().find(|h| (h.0 as usize & 0xFFFF) == 0x041F) else { return "none" };
+    if unsafe { PostMessageW(Some(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(tr.0 as isize)) }.is_err() {
+        return "none";
     }
-    unsafe { PostMessageW(Some(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(tr.0 as isize)) }.is_ok()
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(800) {
+        ms(40);
+        if lang_now(h) == 0x041F {
+            // Let the switch settle before voice typing opens.
+            ms(250);
+            return "switched";
+        }
+    }
+    "pending"
 }
 
 pub fn press_key(combo: &str) -> bool {

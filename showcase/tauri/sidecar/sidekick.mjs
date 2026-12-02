@@ -2790,7 +2790,7 @@ let snapping = false;
 // Muratus Fare (Windows): no Parakeet listen (it doesn't know Turkish). The question box opens by the cursor at once
 // with Windows voice typing in it, and sends itself once the words stop, as with Ctrl+Shift.
 // Opens Windows voice typing in the question box (hands-win waits for the box, switches it to Turkish, presses Win+H).
-const voiceType = () => hands('voicetype').then((r) => logLine('voicetype', { ok: !!r?.ok, front: !!r?.front, turkish: !!r?.turkish }))
+const voiceType = () => hands('voicetype').then((r) => logLine('voicetype', { ok: !!r?.ok, front: !!r?.front, turkish: String(r?.turkish ?? '') }))
   .catch((e) => logLine('voicetype', { ok: false, error: String(e?.message ?? e).slice(0, 120) }));
 const snapVoiceTyping = () => process.platform === 'win32' && config.voiceTyping !== false;
 const askAboutSnap = () => listenThenAsk({

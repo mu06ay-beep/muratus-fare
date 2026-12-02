@@ -171,8 +171,8 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            let turkish = front && act::turkish_input();
-            std::thread::sleep(std::time::Duration::from_millis(if turkish { 150 } else { 50 }));
+            let turkish = if front { act::turkish_input() } else { "none" };
+            std::thread::sleep(std::time::Duration::from_millis(50));
             let ok = act::press_key("win+h");
             out(json!({ "ok": ok, "front": front, "turkish": turkish }))
         }

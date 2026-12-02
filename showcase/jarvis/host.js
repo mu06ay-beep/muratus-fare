@@ -120,7 +120,9 @@
       bar.open({
         placeholder: m.prompt || m.placeholder || '', value: m.value || '', label: field.getAttribute('aria-label'), cursor,
         onKey: (e) => askKey(e, bar.value, true), onPress: focusField, onLeft: () => finishAsk(null),
-        autoSend: m.autoSend || 0, onSend: (text) => finishAsk(text),
+        autoSend: m.autoSend || 0,
+        // Sent by itself while voice typing is still listening: have it closed, or the next Win+H would only toggle it off.
+        onSend: (text) => { send({ type: 'voice_stop' }); finishAsk(text); },
       });
       focusField();
       return;

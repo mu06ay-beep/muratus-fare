@@ -154,6 +154,11 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             out(o)
         }
         // Muratus Fare: starts Windows voice typing (Win+H) in the field that has focus (the type-to-ask box).
+        // Muratus Fare: Win+H again closes voice typing that is still listening after the question has gone.
+        "voicestop" => {
+            let ok = act::press_key("win+h");
+            out(json!({ "ok": ok }))
+        }
         "voicetype" => {
             // Muratus Fare: Windows voice typing for the question box. Win+H only works once the box is in front, and it
             // listens in the window's input language, which Windows sometimes starts as German. So: wait (up to 1.5 s)

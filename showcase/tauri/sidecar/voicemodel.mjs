@@ -8,7 +8,18 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { dataPaths } from './datadir.mjs';
 
+// Muratus Fare reads Turkish with Whisper large-v3-turbo (whisper.cpp ggml, q5_0, MIT,
+// huggingface.co/ggerganov/whisper.cpp), pinned to one commit and checked by SHA-256. jarvis-voice picks Whisper
+// when the folder holds a ggml-*.bin; PARAKEET stays for reference and for going back.
 export const MODEL = {
+  id: 'whisper-large-v3-turbo-q5_0',
+  base: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/',
+  files: [
+    { name: 'ggml-large-v3-turbo-q5_0.bin', size: 574041195, sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' },
+  ],
+};
+
+export const PARAKEET = {
   id: 'parakeet-tdt-0.6b-v3-int8',
   base: 'https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/',
   files: [

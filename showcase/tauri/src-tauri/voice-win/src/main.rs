@@ -25,6 +25,7 @@ mod wake;
 
 use audio::{MicError, Sink, Source};
 use parakeet_rs::{ExecutionConfig, ParakeetTDT, Transcriber};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -69,32 +70,123 @@ struct Job {
     wake: bool,
 }
 
-fn model_present(dir: &Path) -> bool {
-    dir.join("vocab.txt").is_file() && dir.join("encoder-model.int8.onnx").is_file() && dir.join("decoder_joint-model.int8.onnx").is_file()
+/// The speech engine. Muratus Fare reads Turkish with Whisper (whisper.cpp, a `ggml-*.bin` model in the model
+/// folder); a folder holding the Parakeet files still works as before.
+enum Asr {
+    Parakeet(ParakeetTDT),
+    Whisper { state: WhisperState, threads: i32 },
 }
 
-fn load_model(dir: &Path) -> Result<ParakeetTDT, String> {
+/// The language Whisper listens for (Muratus Fare is Turkish); JARVIS_VOICE_LANG overrides it for tests.
+fn whisper_lang() -> String {
+    std::env::var("JARVIS_VOICE_LANG").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "tr".into())
+}
+
+/// The Whisper model in the folder: the first `ggml-*.bin`, by name.
+fn whisper_file(dir: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ggml-") && n.ends_with(".bin")))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+fn model_present(dir: &Path) -> bool {
+    whisper_file(dir).is_some()
+        || (dir.join("vocab.txt").is_file() && dir.join("encoder-model.int8.onnx").is_file() && dir.join("decoder_joint-model.int8.onnx").is_file())
+}
+
+fn load_model(dir: &Path) -> Result<Asr, String> {
+    let t0 = Instant::now();
+    if let Some(file) = whisper_file(dir) {
+        // whisper.cpp prints a lot while loading; route it to the (absent) log crate instead of stderr.
+        whisper_rs::install_logging_hooks();
+        let gpus: Vec<String> = whisper_rs::vulkan::list_devices().into_iter().map(|d| d.name).collect();
+        // On the GPU the CPU only feeds it; without one every core but one does the work.
+        let cores = thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        let threads = if gpus.is_empty() { cores.saturating_sub(1) } else { cores / 2 }.clamp(1, 8) as i32;
+        let mut params = WhisperContextParameters::default();
+        params.use_gpu(!gpus.is_empty()).flash_attn(true);
+        let ctx = WhisperContext::new_with_params(&file, params).map_err(|e| format!("{}: {e}", file.display()))?;
+        let state = ctx.create_state().map_err(|e| e.to_string())?;
+        let mut asr = Asr::Whisper { state, threads };
+        // One short warm-up run, so the first real request doesn't pay for the GPU's setup.
+        let _ = transcribe(&mut asr, vec![0.0; RATE as usize]);
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+        log(&format!("whisper {name} ready in {:.1}s (gpu: {gpus:?}, {threads} threads, lang {})", t0.elapsed().as_secs_f64(), whisper_lang()));
+        return Ok(asr);
+    }
     // Half the cores: quick enough to read a minute of speech in a second or two, without starving the PC.
     let threads = thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(2).clamp(1, 8);
-    let t0 = Instant::now();
     let env = parakeet_rs::ort::init().with_name("jarvis-voice").build().map_err(|e| e.to_string())?;
     let config = ExecutionConfig::new().with_environment(env).with_intra_threads(threads);
     let mut asr = ParakeetTDT::from_pretrained(dir, Some(config)).map_err(|e| e.to_string())?;
     // One short warm-up run, so the first real request doesn't pay for ONNX Runtime's setup.
     let _ = asr.transcribe_samples(vec![0.0; RATE as usize / 2], RATE, 1, None);
     log(&format!("model ready in {:.1}s ({threads} threads)", t0.elapsed().as_secs_f64()));
-    Ok(asr)
+    Ok(Asr::Parakeet(asr))
 }
 
-fn transcribe(asr: &mut ParakeetTDT, audio: Vec<f32>) -> String {
+/// Lines Whisper invents from silence or noise in Turkish (subtitle credits it learned from video); never real speech.
+const WHISPER_GHOSTS: [&str; 6] = [
+    "altyazı mk",
+    "altyazı",
+    "izlediğiniz için teşekkürler",
+    "izlediğiniz için teşekkür ederim",
+    "abone olmayı unutmayın",
+    "bir sonraki videoda görüşmek üzere",
+];
+
+fn transcribe(asr: &mut Asr, mut audio: Vec<f32>) -> String {
     if audio.len() < RATE as usize / 5 {
         return String::new();
     }
-    match asr.transcribe_samples(audio, RATE, 1, None) {
-        Ok(r) => r.text.split_whitespace().collect::<Vec<_>>().join(" "),
-        Err(e) => {
-            log(&format!("transcribe: {e}"));
-            String::new()
+    match asr {
+        Asr::Parakeet(p) => match p.transcribe_samples(audio, RATE, 1, None) {
+            Ok(r) => r.text.split_whitespace().collect::<Vec<_>>().join(" "),
+            Err(e) => {
+                log(&format!("transcribe: {e}"));
+                String::new()
+            }
+        },
+        Asr::Whisper { state, threads } => {
+            // whisper.cpp wants at least a second; pad short takes with silence.
+            if audio.len() < RATE as usize + RATE as usize / 10 {
+                audio.resize(RATE as usize + RATE as usize / 10, 0.0);
+            }
+            let lang = whisper_lang();
+            let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+            p.set_language(Some(&lang));
+            p.set_n_threads(*threads);
+            p.set_print_special(false);
+            p.set_print_progress(false);
+            p.set_print_realtime(false);
+            p.set_print_timestamps(false);
+            p.set_no_context(true);
+            p.set_suppress_blank(true);
+            p.set_suppress_nst(true);
+            p.set_no_speech_thold(0.6);
+            if let Err(e) = state.full(p, &audio) {
+                log(&format!("transcribe: {e}"));
+                return String::new();
+            }
+            let mut text = String::new();
+            for seg in state.as_iter() {
+                if seg.no_speech_probability() > 0.6 {
+                    continue;
+                }
+                if let Ok(s) = seg.to_str_lossy() {
+                    text.push(' ');
+                    text.push_str(&s);
+                }
+            }
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if WHISPER_GHOSTS.contains(&words(&text).as_str()) {
+                return String::new();
+            }
+            text
         }
     }
 }
@@ -664,6 +756,7 @@ impl Voice {
     /// Jarvis saw its show/hide shortcut: that chord press was a shortcut, not a request to talk.
     fn external_cancel(&mut self) {
         if matches!(self.phase, Phase::Armed | Phase::Holding | Phase::HandsFree) {
+            log(&format!("cancelled by Jarvis ({:?})", self.phase));
             self.cancel();
         }
         self.blocked = true;
@@ -935,7 +1028,8 @@ fn main() {
         let _ = stdin_tx.send(Ev::StdinClosed);
     });
 
-    emit(json!({ "type": "ready", "engine": "parakeet", "model": voice.engine.is_some() }));
+    let engine_name = if model.as_deref().is_some_and(|d| whisper_file(d).is_some()) { "whisper" } else { "parakeet" };
+    emit(json!({ "type": "ready", "engine": engine_name, "model": voice.engine.is_some() }));
     loop {
         let quit = match rx.recv_timeout(Duration::from_millis(16)) {
             Ok(ev) => {

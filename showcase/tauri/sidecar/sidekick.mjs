@@ -2527,10 +2527,16 @@ async function typeToAsk({ interrupt = false, value = '' } = {}) {
   if (barAsk === ctl) barAsk = null;
   if (text?.trim()) enqueue(text.trim(), { interrupt, convo: voiceTyped && config.voiceAutoSend !== false });
 }
+// Muratus Fare (Windows): with "Windows sesle yazma" off and the Whisper model ready, Muratus Fare listens itself
+// (jarvis-voice reads Turkish with Whisper): a tap of Ctrl+Shift starts a hands-free take, which ends on a pause or
+// another tap, instead of the box and Win+H.
+const whisperTalk = () => process.platform === 'win32' && config.voiceTyping === false && VOICE_OK && !!config.voice && voiceReady();
 function onWriteTap() {
   if (onboarding) return;
-  logLine('write_tap', { open: !!barAsk });
+  const whisper = whisperTalk();
+  logLine('write_tap', { open: !!barAsk, whisper });
   if (barAsk) barAsk.abort();
+  else if (whisper) send({ type: 'talk_toggle' });
   else typeToAsk({ interrupt: true }).catch((e) => console.error('ask', e));
 }
 
@@ -2797,7 +2803,7 @@ const askAboutSnap = () => listenThenAsk({
   pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !snapVoiceTyping(),
   listen: () => send({ type: 'listen' }),
   // A voice-typed question about the area goes on as a conversation too (the box reopens after the reply).
-  enqueue: (text, o = {}) => enqueue(text, { ...o, convo: snapVoiceTyping() && config.voiceAutoSend !== false }),
+  enqueue: (text, o = {}) => enqueue(text, { ...o, convo: (snapVoiceTyping() || whisperTalk()) && config.voiceAutoSend !== false }),
   ask: (opts) => {
     if (!snapVoiceTyping()) return ask(opts);
     const ctl = barAsk = new AbortController();
@@ -2822,15 +2828,17 @@ async function onHighlight(area) {
 }
 // Words said while the talk or highlight keys were held, maybe with an area circled with the highlight keys.
 async function onSpoken(text, area) {
-  if (!area?.file) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
+  // Muratus Fare: a Whisper take goes on as a conversation, as a voice-typed one does (the mic reopens after the reply).
+  const convo = whisperTalk() && config.voiceAutoSend !== false;
+  if (!area?.file) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true, convo });
   try {
     await fitImage(area.file);
     const image = await imageBlock(area.file, 'image/png');
     takeSnap(); // the drawing replaces an older ⌃⌥A snap
-    enqueue(text, { interrupt: true, image, note: describeMarks(area.strokes, area.rect), byVoice: true });
+    enqueue(text, { interrupt: true, image, note: describeMarks(area.strokes, area.rect), byVoice: true, convo });
   } catch {
     fs.unlink(area.file).catch(() => {});
-    enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
+    enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true, convo });
   }
 }
 // A pending snap goes with the next spoken question, if it comes within two minutes.
@@ -3073,7 +3081,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'write_tap') onWriteTap();
   else if (m.type === 'auto_listen') {
     // Muratus Fare: a voice-typed conversation goes on: the box and Windows voice typing open again.
-    if (m.turn === convoTurn) { convoTurn = null; if (m.turn !== autoTurn || busy) return; autoTurn = null; logLine('voice_chat', { turn: m.turn }); (windowsVoiceBusy ?? Promise.resolve()).then(() => typeToAsk({ interrupt: true })).catch((e) => console.error('ask', e)); return; }
+    if (m.turn === convoTurn) { convoTurn = null; if (m.turn !== autoTurn || busy) return; autoTurn = null; logLine('voice_chat', { turn: m.turn, whisper: whisperTalk() }); (windowsVoiceBusy ?? Promise.resolve()).then(() => (whisperTalk() ? send({ type: 'listen', wait: 8 }) : typeToAsk({ interrupt: true }))).catch((e) => console.error('ask', e)); return; }
     // Still the latest reply, nothing running since, and still switched on: listen once, hands-free.
     if (m.turn !== autoTurn || busy || !(autoListenOn() || snoozeListenOn())) return;
     autoTurn = null;

@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 parakeet-rs = "=0.4.3"
+# Muratus Fare: Turkish speech on this PC (whisper.cpp; Vulkan uses NVIDIA or AMD GPUs and falls back to the CPU).
+whisper-rs = { version = "=0.16.0", features = ["vulkan"] }
 serde_json = "=1.0.154"
 hound = "=3.5.1"
 

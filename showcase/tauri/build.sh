@@ -23,10 +23,14 @@ case "$TRIPLE" in
     mkdir -p src-tauri/vcruntime
     sys32="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32"
     for dll in msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll; do cp "$sys32/$dll" src-tauri/vcruntime/; done
-    for h in voice hands; do
-      cargo build --release --locked --manifest-path "src-tauri/$h-win/Cargo.toml" --target "$TRIPLE"
-      cp "src-tauri/$h-win/target/$TRIPLE/release/jarvis-$h.exe" "src-tauri/binaries/jarvis-$h-$TRIPLE.exe"
-    done ;;
+    # Muratus Fare: the voice helper builds whisper.cpp with Vulkan (VS Build Tools, CMake, LLVM, Vulkan SDK). MSBuild
+    # breaks on its deep shader folders (260-character paths), so build-win.cmd uses Ninja in a short folder (MF_TARGET).
+    mft="${MF_TARGET:-C:/mfb}"
+    [ "$TRIPLE" = x86_64-pc-windows-msvc ] || { echo "voice-win: build-win.cmd only builds x86_64" >&2; exit 1; }
+    cmd //c "$(cygpath -aw src-tauri/voice-win/build-win.cmd)" "$(cygpath -aw "$mft/voice")"
+    cp "$mft/voice/$TRIPLE/release/jarvis-voice.exe" "src-tauri/binaries/jarvis-voice-$TRIPLE.exe"
+    CARGO_TARGET_DIR="$mft/hands" cargo build --release --locked --manifest-path src-tauri/hands-win/Cargo.toml --target "$TRIPLE"
+    cp "$mft/hands/$TRIPLE/release/jarvis-hands.exe" "src-tauri/binaries/jarvis-hands-$TRIPLE.exe" ;;
   *-linux-*)
     mkdir -p src-tauri/binaries
     cargo build --release --locked --manifest-path src-tauri/voice-win/Cargo.toml --target "$TRIPLE"

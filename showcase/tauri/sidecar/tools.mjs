@@ -15,11 +15,12 @@ import { linuxSession, seesPointer } from './platform.mjs';
 import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
+import { addFileToNoledge, addTextToNoledge, askNoledge } from './noledge.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
  *  beat and stays free (livebrain.mjs). */
-export const SLOW_TOOLS = new Set(['web_search', 'web_fetch', 'see_photo', 'take_screenshot', 'read_window', 'act_in_app', 'run_command', 'search_files', 'list_windows']);
+export const SLOW_TOOLS = new Set(['web_search', 'web_fetch', 'see_photo', 'take_screenshot', 'read_window', 'act_in_app', 'run_command', 'search_files', 'list_windows', 'noledge_ask', 'noledge_add']);
 
 const HOME = os.homedir();
 export const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/|\\)/, HOME));
@@ -975,6 +976,23 @@ A drawing stays until the user clears it or the window changes; your next drawin
       name: 'read_file', description: 'Read a text file. Paths may start with ~. Files with passwords or keys (.ssh, .env, auth.json, keychains) are off limits.',
       parameters: z.object({ path: z.string() }),
       execute: async ({ path: p }) => clip(await fs.readFile(allowed(checkRead(at(p), HOME)), 'utf8'), 60_000),
+    },
+    {
+      name: 'noledge_ask',
+      description: "Ask the user's noledge, their own document brain (PDFs, notes, web pages they saved), and get an answer drawn from those documents, with the document names. Use it when they ask about their documents, \"my notes\", \"my files\", \"what did that PDF say\", or say noledge / belgelerim / beynim. Write the question as a full sentence in their language. noledge starts by itself if it isn't running (the first time can take up to a minute).",
+      parameters: z.object({ question: z.string().min(2).max(2000) }), timeoutMs: 5 * 60_000,
+      execute: async ({ question }) => clip(await askNoledge(question), 20_000),
+    },
+    {
+      name: 'noledge_add',
+      description: "Add a document to the user's noledge so it can be asked about later. Give path for a file on this computer (PDF, Word, Excel, PowerPoint, text, Markdown, image; up to 25 MB, one file per call). For a web page or notes, give text (read the page with web_fetch first) with a title and the page's url. Only add what the user asked to add.",
+      parameters: z.object({ path: z.string().max(1000).optional(), text: z.string().max(400_000).optional(), title: z.string().max(150).optional(), url: z.string().max(2000).optional() }),
+      executionMode: 'sequential', timeoutMs: 12 * 60_000,
+      execute: async ({ path: p, text, title, url }) => {
+        if (p) return addFileToNoledge(allowed(checkRead(at(p), HOME)), title);
+        if (text && text.trim()) return addTextToNoledge(text, title, url);
+        return 'Give either path (a file) or text (with a title) to add.';
+      },
     },
     {
       name: 'list_files', description: 'List the files and folders in a directory.',

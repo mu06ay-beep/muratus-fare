@@ -818,6 +818,8 @@ function anim(name, args = {}) {
     case 'plan_steps': return null; // drawn as the step trail, not a tool prop
     case 'see_photo': return { tool: 'look', variant: 'window', label: 'bakıyorum', detail: args.url ? host(args.url) : 'bir resme' };
     case 'read_file': return { tool: 'read', variant: 'file', label: 'okuyorum', detail: base(args.path) };
+    case 'noledge_ask': return { tool: 'read', variant: 'search', label: 'belgelerine bakıyorum', detail: 'noledge' };
+    case 'noledge_add': return { tool: 'write', variant: 'create', label: "noledge'e ekliyorum", detail: args.path ? base(args.path) : String(args.title ?? 'bir not').slice(0, 24) };
     case 'list_files': return { tool: 'read', variant: 'many', label: 'içine bakıyorum', detail: base(args.dir) + '/' };
     case 'search_files': return { tool: 'read', variant: 'search', label: 'arıyorum', detail: `"${String(args.pattern).slice(0, 24)}"` };
     case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? 'editing' : 'creating', detail: base(args.path) }; }

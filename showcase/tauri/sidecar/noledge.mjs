@@ -26,6 +26,9 @@ const MIME = {
 };
 export const mimeFor = (name) => MIME[path.extname(String(name)).toLowerCase()] || 'application/octet-stream';
 
+/** Is noledge set up on this computer (its folder, or an address the user set)? The tools only show when it is. */
+export const noledgeInstalled = () => !!process.env.JARVIS_NOLEDGE_URL || existsSync(path.join(NOLEDGE_DIR, 'package.json'));
+
 /** Is noledge answering? Its /api/models returns JSON; anything else on the port doesn't count. */
 export async function noledgeUp(timeout = 2500) {
   try {
@@ -106,7 +109,7 @@ export async function askNoledge(question) {
   const out = await readChatStream(r.body);
   if (out.error && !out.text) throw new Error(out.error);
   if (!out.text) return 'noledge gave no answer.';
-  return out.text + (out.sources.length ? `\n\nSources in noledge: ${out.sources.slice(0, 8).join('; ')}` : '');
+  return out.text + (out.sources.length ? `\n\nSources in Beyin: ${out.sources.slice(0, 8).join('; ')}` : '');
 }
 
 async function upload(data, filename, mime, title) {
@@ -119,8 +122,8 @@ async function upload(data, filename, mime, title) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`noledge couldn't add it: ${j.error || r.status}`);
   return j.duplicate
-    ? `"${title || filename}" was already in noledge; nothing new added.`
-    : `Added "${title || filename}" to noledge (${j.chunks} pieces). It can be asked about now.`;
+    ? `"${title || filename}" was already in Beyin; nothing new added.`
+    : `Added "${title || filename}" to Beyin (${j.chunks} pieces). It can be asked about now.`;
 }
 
 /** Add a file (already checked as safe to read) to noledge. */

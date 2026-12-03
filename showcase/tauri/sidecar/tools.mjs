@@ -15,7 +15,7 @@ import { linuxSession, seesPointer } from './platform.mjs';
 import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
-import { addFileToNoledge, addTextToNoledge, askNoledge } from './noledge.mjs';
+import { addFileToNoledge, addTextToNoledge, askNoledge, noledgeInstalled } from './noledge.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -977,15 +977,15 @@ A drawing stays until the user clears it or the window changes; your next drawin
       parameters: z.object({ path: z.string() }),
       execute: async ({ path: p }) => clip(await fs.readFile(allowed(checkRead(at(p), HOME)), 'utf8'), 60_000),
     },
-    {
+    ...(noledgeInstalled() ? [{
       name: 'noledge_ask',
-      description: "Ask the user's noledge, their own document brain (PDFs, notes, web pages they saved), and get an answer drawn from those documents, with the document names. Use it when they ask about their documents, \"my notes\", \"my files\", \"what did that PDF say\", or say noledge / belgelerim / beynim. Write the question as a full sentence in their language. noledge starts by itself if it isn't running (the first time can take up to a minute).",
+      description: "Ask the user's Beyin (\"brain\"; the app behind it is noledge): their own document brain on this computer, where they keep the PDFs, notes and web pages they added. It answers from those documents and names them. Use it FIRST, before looking at any folder or file, whenever they ask what is in their documents or notes or ask about something they saved (\"beynimde ne var\", \"beynime sor\", \"belgelerimde ne var\", \"notlarımda ... ne yazıyor\", \"kaydettiğim ... ne diyordu\", noledge). Call it Beyin when you talk to them, never noledge. Look in folders (list_files, read_file) only when they name a folder or file. Write the question as a full sentence in their language. Then show the answer on a card with draw (title, the answer in short points, the document names as sources) and say only one short line about it. noledge starts by itself if it isn't running; the first time can take up to a minute.",
       parameters: z.object({ question: z.string().min(2).max(2000) }), timeoutMs: 5 * 60_000,
       execute: async ({ question }) => clip(await askNoledge(question), 20_000),
     },
     {
       name: 'noledge_add',
-      description: "Add a document to the user's noledge so it can be asked about later. Give path for a file on this computer (PDF, Word, Excel, PowerPoint, text, Markdown, image; up to 25 MB, one file per call). For a web page or notes, give text (read the page with web_fetch first) with a title and the page's url. Only add what the user asked to add.",
+      description: "Add a document to the user's Beyin (their document brain, the noledge app) so it can be asked about later (\"beynime ekle\", \"beyne kaydet\", \"noledge'e ekle\"). Call it Beyin when you talk to them. Give path for a file on this computer (PDF, Word, Excel, PowerPoint, text, Markdown, image; up to 25 MB, one file per call). For a web page or notes, give text (read the page with web_fetch first) with a title and the page's url. Only add what the user asked to add.",
       parameters: z.object({ path: z.string().max(1000).optional(), text: z.string().max(400_000).optional(), title: z.string().max(150).optional(), url: z.string().max(2000).optional() }),
       executionMode: 'sequential', timeoutMs: 12 * 60_000,
       execute: async ({ path: p, text, title, url }) => {
@@ -993,7 +993,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         if (text && text.trim()) return addTextToNoledge(text, title, url);
         return 'Give either path (a file) or text (with a title) to add.';
       },
-    },
+    }] : []),
     {
       name: 'list_files', description: 'List the files and folders in a directory.',
       parameters: z.object({ dir: z.string() }),

@@ -17,8 +17,8 @@ export function describe(name, args = {}) {
     case 'act_in_app': { const a = appOf(args.target); return a ? [`Çalışıyorum: ${a}`, `Çalışıldı: ${a}`] : ['Bir uygulamada çalışıyorum', 'Bir uygulamada çalışıldı']; }
     case 'draw': return (args.beats ?? []).length ? ['Ekranına çiziyorum', 'Ekranına çizildi'] : ['Çizimi değiştiriyorum', 'Çizim değiştirildi'];
     case 'see_photo': return args.url ? [`Resme bakıyorum: ${host(args.url)}`, `Resme bakıldı: ${host(args.url)}`] : ['Bir resme bakıyorum', 'Bir resme bakıldı'];
-    case 'noledge_ask': return ['Belgelerine bakıyorum (noledge)', 'Belgelerine bakıldı (noledge)'];
-    case 'noledge_add': { const n = args.path ? short(base(args.path)) : String(args.title ?? 'bir not').slice(0, 40); return [`noledge'e ekliyorum: ${n}`, `noledge'e eklendi: ${n}`]; }
+    case 'noledge_ask': return ['Beynine bakıyorum', 'Beynine bakıldı'];
+    case 'noledge_add': { const n = args.path ? short(base(args.path)) : String(args.title ?? 'bir not').slice(0, 40); return [`Beyne ekliyorum: ${n}`, `Beyne eklendi: ${n}`]; }
     case 'read_file': return [`Okuyorum: ${short(base(args.path))}`, `Okundu: ${short(base(args.path))}`];
     case 'list_files': return [`İçine bakıyorum: ${short(base(args.dir))}`, `İçine bakıldı: ${short(base(args.dir))}`];
     case 'search_files': return ['Dosyalarında arıyorum', 'Dosyalarında arandı'];

@@ -71,11 +71,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   v.say('[warm] One.'); v.say('Two.'); v.end();
   assert.equal(ws.sent.length, 0, 'nothing sent before it opens');
   ws.open();
-  assert.deepEqual(ws.sent, [{ text: 'One.', voice: 'fa08aff1' }], 'only the first sentence until it is done');
+  assert.deepEqual(ws.sent, [{ text: 'One.', language: 'tr', voice: 'fa08aff1' }], 'only the first sentence until it is done');
   ws.json({ type: 'start', sample_rate: 24000, channels: 1, format: 'pcm16' });
   ws.bin([1, 0, 2]); ws.bin([0, 3, 0]); // a sample split across chunks is put back together
   ws.json({ type: 'done' });
-  assert.deepEqual(ws.sent[1], { text: 'Two.', voice: 'fa08aff1' });
+  assert.deepEqual(ws.sent[1], { text: 'Two.', language: 'tr', voice: 'fa08aff1' });
   ws.json({ type: 'start', sample_rate: 22050 });
   ws.bin([4, 0]);
   ws.json({ type: 'done' });
@@ -86,7 +86,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 { // No voice picked: the engine's default (no voice field).
   const { v } = run({ voice: null });
   v.open(); FakeWS.last.open(); v.say('Hi.');
-  assert.deepEqual(FakeWS.last.sent, [{ text: 'Hi.' }]);
+  assert.deepEqual(FakeWS.last.sent, [{ text: 'Hi.', language: 'tr' }]);
   v.abort(); // its sentence timer would hold the process open
 }
 { // Not running: an "offline" error before any audio.
@@ -132,7 +132,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(40);
   assert.equal(got.errors.length, 0, 'the first sentence waits longer than the later ones');
   ws.json({ type: 'done' });
-  assert.deepEqual(ws.sent[1], { text: 'Two.', voice: 'fa08aff1' });
+  assert.deepEqual(ws.sent[1], { text: 'Two.', language: 'tr', voice: 'fa08aff1' });
   await sleep(40);
   assert.equal(got.errors[0]?.reason, 'timeout', 'a later sentence keeps the shorter limit');
 }

@@ -10,6 +10,8 @@
 
 export const STUDIO_DEFAULT_URL = 'http://127.0.0.1:3900';
 export const STUDIO_RATE = 24000;
+// Muratus Fare: replies are Turkish, so the engine is told (left to guess, it can read Turkish with an English accent).
+export const STUDIO_LANGUAGE = process.env.JARVIS_VOICESTUDIO_LANG || 'tr';
 // Silence allowed while a sentence renders. The first sentence of a socket may be a cold start (the app reaps its
 // engine when idle, and loading it takes 10-45 s), so it gets longer.
 export const SENTENCE_TIMEOUT = 90_000;
@@ -42,7 +44,8 @@ export const STUDIO_MESSAGES = {
  * Is VoiceStudio up (and really VoiceStudio), is its selected engine usable, and which voices are saved there?
  * Never throws. { ok, reason, message, engine, engineName, voices: [{ id, name }] }
  */
-export async function studioStatus({ fetchImpl = fetch, base = studioUrl(), timeout = 3000 } = {}) {
+// Muratus Fare: 10 s, its /engines/tts takes 2-3 s and longer while the app starts (3 s left voice off).
+export async function studioStatus({ fetchImpl = fetch, base = studioUrl(), timeout = 10_000 } = {}) {
   let r;
   try { r = await fetchImpl(`${base}/health`, { signal: AbortSignal.timeout(timeout) }); }
   catch { return { ok: false, reason: 'offline', message: STUDIO_MESSAGES.offline }; }
@@ -157,7 +160,7 @@ export class StudioVoice {
     if (text == null) { if (this.ending) this.finish(); return; }
     this.busy = true;
     this.limit = this.sent++ ? this.sentenceTimeout : this.firstSentenceTimeout;
-    this.ws.send(JSON.stringify({ text, ...(this.voice ? { voice: this.voice } : {}) }));
+    this.ws.send(JSON.stringify({ text, language: STUDIO_LANGUAGE, ...(this.voice ? { voice: this.voice } : {}) }));
     this.arm(this.limit, 'timeout');
   }
 

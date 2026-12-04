@@ -46,6 +46,7 @@ import { faviconFor } from './draw.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
+import { StudioVoice, plain as studioPlain } from './voicestudio.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
@@ -289,10 +290,47 @@ function windowsVoice(id) {
     abort() { try { p.kill(); } catch {} },
   };
 }
+// Muratus Fare: when Gemini can't say a reply, the user's saved VoiceStudio voice says it first (local, unlimited,
+// a real voice); Tolga only when VoiceStudio isn't there or fails before any audio. Its audio goes to the overlay
+// under its own id (`<reply>v`): the reply's own id is ended by the speaker as soon as it hands over.
+let studioFallbackDownUntil = 0; // VoiceStudio failed as the fallback: Tolga straight away until then
+function studioFallback(id) {
+  const voice = studioVoice();
+  // No saved voice: the engine's default changes voice from sentence to sentence, so Tolga is better.
+  if (!voice || config.studioFallback === false || Date.now() < studioFallbackDownUntil) return windowsVoice(id);
+  const fid = `${id}v`, queue = [];
+  let heard = false, ended = false, over = false, tolga = null;
+  const close = () => { if (!over) { over = true; ui({ kind: 'speech', id: fid, end: true }); } };
+  const v = new StudioVoice({
+    voice,
+    onAudio: (pcm, rate) => {
+      if (over || tolga) return;
+      if (!heard) { heard = true; logLine('studio_fallback', { id, ok: true }); }
+      ui({ kind: 'speech', id: fid, rate, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') });
+    },
+    onEnd: close,
+    onError: (err) => {
+      logLine('studio_fallback', { id, ok: false, heard: !!(heard || err?.heard), reason: err?.reason ?? null });
+      close();
+      if (heard || err?.heard) return; // it spoke part of it: the rest stays text, like any voice that stops midway
+      studioFallbackDownUntil = Date.now() + 5 * 60_000;
+      tolga = windowsVoice(id);
+      if (!tolga) return;
+      for (const t of queue) tolga.say(t);
+      if (ended) tolga.end();
+    },
+  });
+  v.open?.();
+  return {
+    say(t) { const c = studioPlain(t); if (!c) return; queue.push(c); if (tolga) tolga.say(c); else if (!over) v.say(c); },
+    end() { ended = true; if (tolga) tolga.end(); else if (!over) v.end(); },
+    abort() { over = true; v.abort?.(); tolga?.abort(); ui({ kind: 'speech', id: fid, end: true }); },
+  };
+}
 // Muratus Fare: no English filler beats (each was one more request, and they aren't Turkish).
 const speech = createSpeaker({
   beatPhrases: [],
-  fallback: (id) => windowsVoice(id),
+  fallback: (id) => studioFallback(id),
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
   emit: (m) => ui(m),
   log: (kind, data) => logLine(kind, data),
@@ -1915,7 +1953,7 @@ function setStudioVoice(id) {
   config.studioVoices = { ...config.studioVoices, [config.look]: id }; saveConfig(); // this look's
   speech.setLocalVoice(id);
   menu(); if (onboarding) obState();
-  if (tts().local && VOICE_ON()) speakLine('This is my new voice.');
+  if (tts().local && VOICE_ON()) speakLine('Yeni sesim bu.');
 }
 // VoiceStudio for the Voice page and the guide: checked yet, ready or why not, its engine, and the voices saved there.
 const studioState = () => {

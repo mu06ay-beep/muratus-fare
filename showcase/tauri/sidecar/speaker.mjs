@@ -82,7 +82,7 @@ export function voiceProblemText(what, name) {
 }
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ fallback = null, emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ fallback = null, phraseCache = null, emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
@@ -369,7 +369,7 @@ export function createSpeaker({ fallback = null, emit, onProblem = () => {}, log
       // The first try takes the socket opened ahead of the reply, if it's still the one this reply needs.
       const warm = tries === 1 ? takePrewarm(m) : null;
       if (warm?.rebind(cbs)) v = warm;
-      else { warm?.abort?.(); v = new P.Voice({ key, voice, model: m, ...cbs }).open(); }
+      else { warm?.abort?.(); v = new P.Voice({ key, voice, model: m, cache: phraseCache, ...cbs }).open(); }
     };
     log('speech_start', { id, model });
     connect(model);

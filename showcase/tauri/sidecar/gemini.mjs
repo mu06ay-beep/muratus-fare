@@ -4,6 +4,9 @@
 // said: the first one plays as it streams, the ones behind it are held until it's their turn. Raw 16-bit mono
 // PCM at 24 kHz comes back as base64 in server-sent events. Same shape as FishVoice, so the speaker can use either.
 import { CUE, VOICE_CUES } from './speech.mjs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
 // Priciest first, like Fish's: a reply that fails on Flash before any audio is tried again on Flash Lite.
@@ -35,6 +38,36 @@ export const GEMINI_VOICES = [
 ].map(([id, style]) => ({ id, style }));
 // Sentences being made at once. Eight at a time went through fine, but the free tier's limits aren't published.
 const MAX_IN_FLIGHT = 1; // Muratus Fare: one at a time (was 3), so a reply doesn't burst past the per-minute limit
+
+// Muratus Fare: phrase cache. Short lines come back again and again ("Onayladım.", "Tamam."), each one a paid request
+// that counts against the daily limit; said once in a voice, they're kept and played from disk after that.
+export const PHRASE_MAX = 60; // characters: longer text is rarely said twice word for word
+const PHRASE_KEEP = 300; // files kept; the oldest go first
+export const phraseKey = (model, voice, style, text) =>
+  createHash('sha1').update(JSON.stringify([model, voice, style ?? '', String(text).trim().toLocaleLowerCase('tr')])).digest('hex');
+/** A phrase cache in `dir`: get(key) → [Buffer] or null, set(key, [Buffer]). Never throws on a read. */
+export function createPhraseCache(dir, { keep = PHRASE_KEEP } = {}) {
+  const mem = new Map();
+  const file = (key) => path.join(dir, `${key}.pcm`);
+  return {
+    get(key) {
+      if (mem.has(key)) return [mem.get(key)];
+      try { const b = readFileSync(file(key)); if (b.length) { mem.set(key, b); return [b]; } } catch { /* not kept */ }
+      return null;
+    },
+    set(key, chunks) {
+      const b = Buffer.concat(chunks);
+      if (!b.length) return;
+      mem.set(key, b);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file(key), b);
+      const names = readdirSync(dir).filter((n) => n.endsWith('.pcm'));
+      if (names.length <= keep) return;
+      names.map((n) => ({ n, t: statSync(path.join(dir, n)).mtimeMs })).sort((a, b2) => a.t - b2.t)
+        .slice(0, names.length - keep).forEach(({ n }) => { try { unlinkSync(path.join(dir, n)); mem.delete(n.slice(0, -4)); } catch { /* gone */ } });
+    },
+  };
+}
 
 // Gemini reads its text word for word, so the Fish voice cues ("[warm] Hello") must not be in it. They're taken
 // out: the first one that's a mood or a tone becomes the sentence's style, and a sound or a pause that Gemini has an
@@ -112,8 +145,8 @@ export async function geminiAccount(key, { fetchImpl = fetch, timeout = 6000 } =
  * It never says a failure is the key's fault: a 400 is also what an unknown voice gets. The speaker checks.
  */
 export class GeminiVoice {
-  constructor({ key, voice = GEMINI_DEFAULT_VOICE, model = GEMINI_MODEL, fetchImpl = fetch, onAudio, onEnd, onError, audioTimeout = 8000, maxInFlight = MAX_IN_FLIGHT }) {
-    Object.assign(this, { key, voice, model, fetchImpl, onAudio, onEnd, onError, audioTimeout, maxInFlight });
+  constructor({ key, voice = GEMINI_DEFAULT_VOICE, model = GEMINI_MODEL, fetchImpl = fetch, onAudio, onEnd, onError, audioTimeout = 8000, maxInFlight = MAX_IN_FLIGHT, cache = null }) {
+    Object.assign(this, { key, voice, model, fetchImpl, onAudio, onEnd, onError, audioTimeout, maxInFlight, cache });
     this.jobs = []; // one per sentence, in the order said: { text, style, chunks, state: waiting → running → done }
     this.head = 0; // the sentence whose audio is being handed on now
     this.state = 'open'; // open → ending → done
@@ -151,6 +184,16 @@ export class GeminiVoice {
 
   async run(job) {
     job.state = 'running';
+    // Muratus Fare: a short line said before in this voice ("Onayladım.") plays from the phrase cache, no request.
+    const key = this.cache && job.text.length <= PHRASE_MAX ? phraseKey(this.model, this.voice, job.style, job.text) : null;
+    const kept = key ? this.cache.get(key) : null;
+    if (kept?.length) {
+      job.chunks.push(...kept);
+      job.state = 'done';
+      queueMicrotask(() => { if (this.state === 'done') return; this.pump(); this.drain(); });
+      return;
+    }
+    const all = key ? [] : null;
     const arm = () => { clearTimeout(job.timer); job.timer = setTimeout(() => this.fail(new Error('Gemini stopped sending audio')), this.audioTimeout); };
     arm();
     try {
@@ -176,6 +219,7 @@ export class GeminiVoice {
         if (!pcm.length) return;
         got = true; arm();
         job.chunks.push(pcm);
+        all?.push(pcm);
         this.drain();
       };
       for await (const part of r.body) {
@@ -192,6 +236,7 @@ export class GeminiVoice {
     if (this.state === 'done') return;
     clearTimeout(job.timer);
     job.state = 'done';
+    if (all?.length && job.odd == null) { try { this.cache.set(key, all); } catch { /* a cache that can't be written is no reason to fail the reply */ } }
     this.pump();
     this.drain();
   }

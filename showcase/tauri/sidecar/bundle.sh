@@ -10,6 +10,8 @@ if [ -z "$ES" ]; then
   [ -n "$ES" ] || { [ -x node_modules/.bin/esbuild ] && ES=node_modules/.bin/esbuild; } || true
 fi
 [ -x "$ES" ] || { echo "esbuild not found; set ESBUILD=/path/to/esbuild" >&2; exit 1; }
+# Our patches to installed libraries (patches/), before they are bundled.
+node patches/gg-agent-toolcall-args.mjs
 rm -rf dist && mkdir -p dist/node_modules
 # web_fetch (GG Coder's) loads its page and PDF readers by dynamic import, which a bundler can't follow: they stay
 # external and are copied below. linkedom is also bundled, because web_search imports it directly.

@@ -47,6 +47,7 @@ import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain,
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { StudioVoice, plain as studioPlain } from './voicestudio.mjs';
+import { createCodeStream } from './codeview.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
@@ -93,6 +94,8 @@ const ui = (msg) => {
   if (intro && msg.kind === 'agent') return send({ type: 'onboard', msg: { kind: 'chat', e: msg.e } });
   send({ type: 'ui', msg });
 };
+// A file being written shows in a code window beside the sidekick as it's written (codeview.mjs).
+const codeStream = createCodeStream(ui);
 const ob = (msg) => send({ type: 'onboard', msg });
 const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({ kind: 'say', text, mood }));
 const sayOut = say;
@@ -866,7 +869,7 @@ function anim(name, args = {}) {
     case 'noledge_add': return { tool: 'write', variant: 'create', label: 'beyne ekliyorum', detail: args.path ? base(args.path) : String(args.title ?? 'bir not').slice(0, 24) };
     case 'list_files': return { tool: 'read', variant: 'many', label: 'içine bakıyorum', detail: base(args.dir) + '/' };
     case 'search_files': return { tool: 'read', variant: 'search', label: 'arıyorum', detail: `"${String(args.pattern).slice(0, 24)}"` };
-    case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? 'editing' : 'creating', detail: base(args.path) }; }
+    case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? 'düzenliyorum' : 'oluşturuyorum', detail: base(args.path) }; }
     case 'run_command': return { tool: 'run', variant: 'progress', label: 'çalıştırıyorum', detail: String(args.command).slice(0, 40) };
     case 'web_fetch': return { tool: 'web', variant: 'fetch', label: 'okuyorum', detail: host(args.url) };
     case 'web_search': return { tool: 'web', variant: 'search', label: 'arıyorum', detail: 'internette' };
@@ -1652,6 +1655,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       // coming, so say it now rather than once the call has fully streamed (a drawing can take 15 s on some models).
       else if (e.type === 'toolcall_delta') {
         spoken?.flush();
+        codeStream.delta(e); // a file being written: its code, live, in the window beside the sidekick
         // Still writing a tool call after a second with nothing said (a drawing on a slow model): a short beat.
         writing ??= setTimeout(() => { if (busy && turnVoice === voice) voice?.beat(); }, 1000); // not after the request ended
       }
@@ -1667,6 +1671,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         toolNames.set(e.toolCallId, e.name);
         if (process.env.JARVIS_USAGE) { toolT.set(e.toolCallId, Date.now()); console.error(`[tool] ${e.name} ${JSON.stringify(e.args ?? {}).slice(0, 160)}`); }
         ui({ kind: 'agent', e: { type: 'tool', id: e.toolCallId, anim: anim(e.name, e.args ?? {}) } });
+        codeStream.start(e.toolCallId, e.name, e.args);
         if (activity.start(e.toolCallId, e.name, e.args ?? {})) panel();
       } else if (e.type === 'tool_call_end') {
         if (toolNames.get(e.toolCallId) === 'send_agent') { if (e.isError) release(); else { launched = true; hold = null; hatching = false; } }
@@ -1676,6 +1681,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (e.isError && toolNames.get(e.toolCallId) !== 'plan_steps') trail.error(typeof e.result === 'string' ? e.result : '');
         if (process.env.JARVIS_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
         ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolCallId, isError: e.isError } });
+        codeStream.end(e.toolCallId, e.isError);
       }
       else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
       else if (e.type === 'server_tool_result') { ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolUseId ?? e.id, isError: false } }); activity.end(e.toolUseId ?? e.id, false); panel(); }
@@ -1683,6 +1689,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     }
     doneWriting();
     heldThought();
+    codeStream.finish();
     if (hold != null) { hold += echo.flush(); release(); }
     { const t = echo.flush(); if (!launched) { reply.push(t); lastReply += t; } }
     reply.finish();

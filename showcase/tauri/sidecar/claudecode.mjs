@@ -111,6 +111,7 @@ export function renderTranscript(messages, maxChars) {
 class SdkMessageMapper {
   turn = 0; totalUsage = { inputTokens: 0, outputTokens: 0 }; lastAssistant; syntheticError;
   #current; #startedAt; #stopReason = 'end_turn'; #usage = { inputTokens: 0, outputTokens: 0 };
+  #block = null; // the tool call streaming now ({ id, name }), so its argument pieces can say whose they are
   constructor(o) { this.o = o; }
   unpairedToolCalls() {
     const last = this.o.messages.at(-1);
@@ -140,11 +141,17 @@ class SdkMessageMapper {
   #stream(e) {
     switch (e.type) {
       case 'message_start': this.#startedAt ??= Date.now(); this.#stopReason = 'end_turn'; this.#usage = toUsage(e.message?.usage); return [];
+      case 'content_block_start': {
+        const b = e.content_block ?? {};
+        this.#block = b.type === 'tool_use' ? { id: String(b.id ?? ''), name: stripToolPrefix(String(b.name ?? '')) } : null;
+        return [];
+      }
       case 'content_block_delta': {
         const d = e.delta ?? {};
         if (d.type === 'text_delta') return [{ type: 'text_delta', text: String(d.text) }];
         if (d.type === 'thinking_delta') return [{ type: 'thinking_delta', text: String(d.thinking) }];
-        if (d.type === 'input_json_delta') { const chars = String(d.partial_json ?? '').length; return chars ? [{ type: 'toolcall_delta', chars }] : []; }
+        // The piece itself travels too (with the call's id and name): a file being written shows live (codeview.mjs).
+        if (d.type === 'input_json_delta') { const argsJson = String(d.partial_json ?? ''); return argsJson ? [{ type: 'toolcall_delta', chars: argsJson.length, id: this.#block?.id, name: this.#block?.name, argsJson }] : []; }
         return [];
       }
       case 'message_delta': this.#stopReason = toStopReason(e.delta?.stop_reason); this.#usage = toUsage(e.usage); return [];

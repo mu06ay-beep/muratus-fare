@@ -210,3 +210,23 @@ console.log('claudecode ok');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.dependencies['@anthropic-ai/claude-agent-sdk'], CLAUDE_CODE_MANIFEST.sdkVersion, `@anthropic-ai/claude-agent-sdk must stay on ${CLAUDE_CODE_MANIFEST.sdkVersion}, the version gg-core's Claude Code is pinned to`);
 }
+
+// A tool call's arguments stream through with the call's id and name, so a file being written shows live (codeview.mjs).
+{
+  async function* writing(ctx) {
+    await ctx.nextInput();
+    yield { type: 'system', subtype: 'init', session_id: SESSION };
+    yield ev({ type: 'message_start', message: { id: 'mw', usage: {} } });
+    yield ev({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tw', name: 'mcp__gg__write_file', input: {} } });
+    yield ev({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"path":"a.py","con' } });
+    yield ev({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: 'tent":"print(1)"}' } });
+    yield ev({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
+    yield ev({ type: 'message_stop' });
+    yield { type: 'result', subtype: 'success', is_error: false, result: '', session_id: SESSION };
+  }
+  const w = new ClaudeCodeAgent({ model: 'm', system: 's', tools: [], executable: '/bin/claude', cwd: '/', env: {}, query: fakeQuery(writing).query, onRateLimit: () => {} });
+  const deltas = [];
+  for await (const e of agentEvents(w.prompt('write it'))) if (e.type === 'toolcall_delta') deltas.push(e);
+  assert.deepEqual(deltas.map((d) => [d.id, d.name, d.chars]), [['tw', 'write_file', 19], ['tw', 'write_file', 17]], 'id, name (no MCP prefix) and size');
+  assert.equal(deltas.map((d) => d.argsJson).join(''), '{"path":"a.py","content":"print(1)"}', 'the pieces themselves');
+}

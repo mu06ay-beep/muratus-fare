@@ -101,6 +101,14 @@
         }
       };
       const put = (x, y, lvl = 0) => setPx(x, y, PAL[clamp(lvl, 0, L)]);
+      // One image pixel (in matrix mode one of the dots inside a cell), for a look drawn finer than the cells (the face).
+      const sub = (sx, sy, c) => {
+        if (sx < 0 || sy < 0) return;
+        const gx = Math.floor(sx / K), gy = Math.floor(sy / K);
+        if (gx >= gw || gy >= gh || (mask && !mask(gx, gy))) return;
+        if (gx < dx0) dx0 = gx; if (gx > dx1) dx1 = gx; if (gy < dy0) dy0 = gy; if (gy > dy1) dy1 = gy;
+        const i = (sy * IW + sx) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+      };
       // JARVIS draws points that overlap; the brightest one in each cell wins, then they're written once.
       const jbuf = new Map();
       const jput = (x, y, l) => {
@@ -495,7 +503,7 @@
         });
         // The globe's points overlap (the brightest wins); a character is drawn in layers (the last one wins).
         if (look !== 'jarvis') {
-          const k = { put: J.pal ? (x, y, l) => setPx(x, y, J.pal[clamp(l, 0, J.pal.length - 1)]) : put, L, th };
+          const k = { put: J.pal ? (x, y, l) => setPx(x, y, J.pal[clamp(l, 0, J.pal.length - 1)]) : put, L, th, sub, K };
           if (form === 'cursor') J.cursor(k, Math.round(bx / P), Math.round(by / P), Math.round(bx / P) - AX, Math.round(by / P) - AY, jst);
           else J.body(k, bx / P, by / P, R / P, jst);
           return;

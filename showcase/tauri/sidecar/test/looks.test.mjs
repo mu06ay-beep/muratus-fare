@@ -77,6 +77,12 @@ new Function(src('../../../jarvis/muri.js'))();
   assert.notEqual(key(draw('default', { mode: 'talk', voice: 0.9 })), rest, 'the mouth opens with the voice');
   assert.notEqual(key(draw('default', { open: 0 })), rest, 'the eyes shut on a blink');
   assert.ok(F.pal.length === 5, 'its own five-level palette');
+  // In the overlay it draws on the dots inside each cell (k.sub), two tones, for a face you can make out.
+  const px = new Map();
+  const st = { t: 1, dt: 1, mode: null, voice: null, act: null, actA: 0, open: 1, look: [0, 0], sq: 0, dizzy: 0, happy: 0, sleepy: 0, mouth: null };
+  F.body({ put: () => {}, L: 4, th, K: 4, sub: (x, y, c) => { assert.ok(Number.isInteger(x) && Number.isInteger(y)); px.set(`${x},${y}`, c.join()); } }, 100, 100, 12.75, st);
+  assert.ok(px.size > 20000, `the fine face fills its dots (${px.size})`);
+  assert.equal(new Set(px.values()).size, 2, 'in two tones');
 }
 console.log('looks tests: passed');
 

@@ -52,6 +52,8 @@
   const muri = {
     // Navy to cream (the cell fallback), the darkest a solid backing so the head reads on any wallpaper.
     pal: [[10, 12, 26], [40, 46, 74], [108, 108, 126], [194, 186, 172], [246, 238, 222]],
+    // Its hands and the icons of its little acts are drawn small (and in pal), so they don't crowd the face.
+    small: true,
     // Talking: the real voice whenever it's playing (whatever the mode says), else a made-up level while it talks.
     level(st) {
       if (st.voice != null) return clamp(st.voice * 1.5, 0, 1);

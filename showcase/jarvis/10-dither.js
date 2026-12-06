@@ -100,7 +100,9 @@
           else if (!clear || solid) { d[i] = GAP[0]; d[i + 1] = GAP[1]; d[i + 2] = GAP[2]; d[i + 3] = solid ? a : 255; }
         }
       };
-      const put = (x, y, lvl = 0) => setPx(x, y, PAL[clamp(lvl, 0, L)]);
+      // pal: the palette put writes in; a look with colours of its own (the face) has its hands, icons and sparks in them.
+      let pal = PAL;
+      const put = (x, y, lvl = 0) => setPx(x, y, pal[clamp(lvl, 0, L)]);
       // One image pixel (in matrix mode one of the dots inside a cell), for a look drawn finer than the cells (the face).
       const sub = (sx, sy, c) => {
         if (sx < 0 || sy < 0) return;
@@ -219,7 +221,7 @@
         flame: ['..#...', '..##..', '.###.#', '.#####', '######', '##.###', '#...##', '.####.'],
       };
       const bubble = (gx, gy, icon) => {
-        const rows = ICONS[icon], sc = P < 6 && form === 'default' ? 2 : 1, h = rows.length * sc, w = rows[0].length * sc;
+        const rows = ICONS[icon], sc = P < 6 && form === 'default' && !drawn(look)?.small ? 2 : 1, h = rows.length * sc, w = rows[0].length * sc;
         const x0 = gx - Math.ceil(w / 2) - 2, y0 = gy - h - 3, x1 = x0 + w + 3, y1 = gy;
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           const corner = (x === x0 || x === x1) && (y === y0 || y === y1);
@@ -234,7 +236,7 @@
       const drawHands = (bx, by) => {
         if (arms < 0.12 || form === 'cursor' || look === 'jarvis') return;
         // Floating mitts, no arms: they pop out of the body edge and stay readable over it.
-        const hr = Math.max(2, Math.round(((R * 0.25) / P) * Math.min(1, arms * 1.25)));
+        const hr = Math.max(2, Math.round(((R * (drawn(look)?.small ? 0.16 : 0.25)) / P) * Math.min(1, arms * 1.25)));
         for (const h of hands) {
           const sx = bx + h.s * R * 0.62, sy = by + R * 0.18;
           const gx = Math.round(Jarvis.lerp(sx, bx + h.o.x, arms) / P), gy = Math.round(Jarvis.lerp(sy, by + h.o.y, arms) / P);
@@ -837,6 +839,7 @@
             if (brow) for (const b of browAt) drawBrow(b, brow);
           }
           plug?.gridUnder?.(env);
+          pal = drawn(look)?.pal ?? PAL;
           drawHands(bx, by);
           mask = null;
           for (const q of parts) {
@@ -854,6 +857,7 @@
             if (look === 'jarvis') Jarvis.jarvis?.readout({ put, L }, gx, gy, icon, act.a, act.dur, !(P < 6 && form === 'default'));
             else bubble(gx, gy, icon);
           }
+          pal = PAL;
           plug?.gridOver?.(env);
           pd = dx1 >= dx0 ? [dx0, dy0, dx1 + 1, dy1 + 1] : null;
           // Tools, guides and cards also draw outside the grid, so they get the whole screen.

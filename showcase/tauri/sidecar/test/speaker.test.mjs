@@ -204,6 +204,23 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.equal(made.at(-1).model, 'gemini-3.8-flash-tts');
   made.at(-1).onError(Object.assign(new Error('Gemini: overloaded'), { heard: false, status: 503 })); await tick(); await tick();
   assert.equal(made.at(-1).model, 'gemini-3.8-flash-lite-tts'); assert.deepEqual(made.at(-1).said, ['Hi.']);
+  // Flash Lite picked and rate limited: Flash (its own per-minute limit) is tried with what was said, before any
+  // fallback voice; if that's busy too, it's the end of the line.
+  sp.setModel('gemini-3.8-flash-lite-tts');
+  const before = problems.length;
+  const r6 = sp.start(); r6.say('Merhaba.');
+  assert.equal(made.at(-1).model, 'gemini-3.8-flash-lite-tts');
+  made.at(-1).onError(Object.assign(new Error('Gemini is rate limiting (the free allowance may be used up for now)'), { heard: false, status: 429 })); await tick(); await tick();
+  assert.equal(made.at(-1).model, 'gemini-3.8-flash-tts', 'the other model'); assert.deepEqual(made.at(-1).said, ['Merhaba.']);
+  assert.equal(problems.length, before, 'nothing said wrong yet');
+  made.at(-1).onAudio(new Uint8Array([1, 0]));
+  assert.equal(out.at(-1).pcm !== undefined, true, 'and it speaks');
+  const r7 = sp.start(); r7.say('Tekrar.');
+  made.at(-1).onError(Object.assign(new Error('Gemini is rate limiting'), { heard: false, status: 429 })); await tick(); await tick();
+  const n7 = made.length;
+  made.at(-1).onError(Object.assign(new Error('Gemini is rate limiting'), { heard: false, status: 429 })); await tick(); await tick();
+  assert.equal(made.length, n7, 'both tried: no third');
+  assert.equal(problems.at(-1), 'Gemini is rate limiting');
   // Back to Fish: its own voice class and rate again.
   sp.setProvider('fish'); sp.setKey('fish-key'); await tick(); await tick();
   const r4 = sp.start(); r4.say('Hi.');

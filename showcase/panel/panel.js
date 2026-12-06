@@ -206,7 +206,11 @@
     'gemini-3.8-flash-tts': "Google'ın en iyi ses kalitesi, daha fazla duyguyla.",
   };
   const geminiPrice = (c) => `100 cevap için yaklaşık $${(c.per10s * 120).toFixed(2)}, Google AI Studio hesabına faturalanır (ücretsiz katmanı var).`;
-  const where = () => (state?.os === 'mac' ? 'your Keychain' : state?.os === 'win' ? 'Windows, encrypted for your account' : state?.os === 'linux' ? 'your keyring' : 'this computer');
+  // Google's words for its voices (the list comes from the sidecar in English), as shown in the picker.
+  const STYLE_TR = { Bright: 'Parlak', Upbeat: 'Neşeli', Informative: 'Bilgilendirici', Firm: 'Kararlı', Excitable: 'Heyecanlı', Youthful: 'Genç',
+    Breezy: 'Ferah', 'Easy-going': 'Rahat', Breathy: 'Nefesli', Clear: 'Net', Smooth: 'Yumuşak', Gravelly: 'Boğuk', Soft: 'Yumuşacık', Even: 'Dengeli',
+    Mature: 'Olgun', Forward: 'Atılgan', Friendly: 'Dostça', Casual: 'Gündelik', Gentle: 'Nazik', Lively: 'Canlı', Knowledgeable: 'Bilgili', Warm: 'Sıcak' };
+  const where = () => (state?.os === 'mac' ? 'Anahtar Zinciri' : state?.os === 'win' ? 'Windows (hesabına şifreli)' : state?.os === 'linux' ? 'anahtarlık' : 'bu bilgisayar');
 
   // ---------------------------------------------------------------- header
   function head() {
@@ -766,9 +770,9 @@
         el('span', {}, 'VoiceStudio', el('small', { className: vs.ok || vs.checking ? '' : 'bad', textContent: status, role: vs.ok || vs.checking ? null : 'alert' })),
         el('span', { className: 'row-btns' }, link('Tekrar kontrol et', () => act('voicestudio_check'), { k: 'voicestudio_check', aria: "VoiceStudio'yu tekrar kontrol et" }))),
       vs.ok ? el('div', { className: 'reveal', 'data-anim': 'studio-voice' },
-        el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
+        el('p', { className: 'sub', textContent: `${state.name} sesi` }),
         el('span', { className: 'px field select' },
-          el('select', { 'aria-label': 'VoiceStudio voice', 'data-k': 'studiovoice', on: { change: (e) => act(`studiovoice:${e.target.value}`) } },
+          el('select', { 'aria-label': 'VoiceStudio sesi', 'data-k': 'studiovoice', on: { change: (e) => act(`studiovoice:${e.target.value}`) } },
             el('option', { value: 'default', textContent: 'Motorun varsayılanı', selected: !vs.voice || !voices.some((x) => x.id === vs.voice) }),
             voices.map((x) => el('option', { value: x.id, textContent: x.name, selected: x.id === vs.voice })))),
         voices.length ? null : el('p', { className: 'why', textContent: "Burada seçebilmek için VoiceStudio'da bir ses kaydet (kopyala ya da tasarla)." }),
@@ -800,12 +804,12 @@
         local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
           el('p', { className: 'sub', textContent: 'Ne kadar konuşsun' }),
           picks('Ne kadar konuşsun', [['short', 'Kısa'], ['medium', 'Orta'], ['full', 'Her şeyi']], state.voice?.studioSpeak ?? 'short', (x) => act(`studiospeak_${x}`), 'studiospeak'),
-          el('p', { className: 'why wrap', textContent: 'VoiceStudio is slow. The full answer always shows as text.' })) : null,
+          el('p', { className: 'why wrap', textContent: 'VoiceStudio yavaştır. Cevabın tamamı her zaman yazı olarak görünür.' })) : null,
         tts === 'gemini' && hasKey && state.geminiVoices?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-voice' },
-          el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
+          el('p', { className: 'sub', textContent: `${state.name} sesi` }),
           el('span', { className: 'px field select' },
             el('select', { 'aria-label': 'Gemini sesi', 'data-k': 'geminivoice', on: { change: (e) => act(`geminivoice:${e.target.value}`) } },
-              state.geminiVoices.map((g) => el('option', { value: g.id, textContent: `${g.id} · ${g.style}`, selected: g.id === state.geminiVoice })))),
+              state.geminiVoices.map((g) => el('option', { value: g.id, textContent: `${g.id} · ${STYLE_TR[g.style] ?? g.style}`, selected: g.id === state.geminiVoice })))),
         ) : null,
         tts === 'gemini' && hasKey && state.geminiModels?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-model' },
           el('p', { className: 'sub', textContent: 'Ses modeli' }),

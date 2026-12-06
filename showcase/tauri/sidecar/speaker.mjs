@@ -81,6 +81,9 @@ export function voiceProblemText(what, name) {
   return why ? `My voice isn't working right now: ${why}. Replies are text for now.` : "My voice isn't working right now, so replies are text for now.";
 }
 
+// A failure another model might not have: a rate limit or the service being busy, not a bad voice or request.
+const busy = (err) => err?.status === 429 || err?.status >= 500 || /rate limit|overload|unavailable|quota/i.test(err?.message ?? '');
+
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
 export function createSpeaker({ fallback = null, phraseCache = null, emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
@@ -288,7 +291,7 @@ export function createSpeaker({ fallback = null, phraseCache = null, emit, onPro
     if (!key) return null;
     stopAll();
     const id = `s${++seq}`, said = [];
-    let ended = false, tries = 0, v = null, heard = false, done = false, beat = false, t0 = Date.now();
+    let ended = false, tries = 0, used = new Set(), v = null, heard = false, done = false, beat = false, t0 = Date.now();
     // Muratus Fare: once the service gives up, the rest of this reply (and what comes after) is said by the fallback voice.
     let fb = null;
     const toFallback = (texts) => {
@@ -336,7 +339,7 @@ export function createSpeaker({ fallback = null, phraseCache = null, emit, onPro
       if (current === me) current = null;
     };
     const connect = (m) => {
-      tries++;
+      tries++; used.add(m);
       const cbs = {
         onAudio: (pcm) => {
           if (done) return;
@@ -357,6 +360,16 @@ export function createSpeaker({ fallback = null, phraseCache = null, emit, onPro
               const c = chain();
               const next = a.ok && P.freeModel && model === P.freeModel ? P.freeModel : c[Math.min(c.indexOf(m) + 1, c.length - 1)];
               connect(next);
+              for (const s of said) v.say(s);
+              if (ended) v.end();
+              return;
+            }
+            // Busy or out of allowance (each Gemini model has its own per-minute limit): the other model may still
+            // have room, so it gets one try before the fallback voice, whether the pick was the cheaper one or not.
+            const other = !P.freeModel && busy(err) && P.models.find((x) => !used.has(x));
+            if (other) {
+              log('speech_other_model', { id, from: m, to: other });
+              connect(other);
               for (const s of said) v.say(s);
               if (ended) v.end();
               return;

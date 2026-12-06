@@ -1305,8 +1305,8 @@
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['jarvis', 'Muratus Fare'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Normal'], ['small', 'Küçük'], ['cursor', 'İmleç']];
-  const LOOK_QUIPS = { jarvis: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
+  const LOOKS = [['jarvis', 'Muratus Fare'], ['muri', 'Muratus Yüz'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Normal'], ['small', 'Küçük'], ['cursor', 'İmleç']];
+  const LOOK_QUIPS = { jarvis: 'Hizmetinizdeyim.', muri: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
   const look = {
     radios(id, list, value, pickIt) {
       $(id).replaceChildren(...list.map(([v, label]) => {

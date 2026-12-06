@@ -173,25 +173,30 @@ const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'd
 // Gone looks: the old blob ('classic', which JARVIS replaced) and the anime girl. A saved one becomes JARVIS.
 const LOOKS = [
   ['jarvis', 'Muratus Fare', 'e13fa398a7f445a685316a3de6089ce7'],
+  ['muri', 'Muratus Yüz', 'e13fa398a7f445a685316a3de6089ce7'],
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
   ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
   ['adrian', 'Adrian', 'bf322df2096a46f18c579d0baa36f41d'],
   ['rita', 'Rita X', '84aadb575ed74e9aa44ba7ab8619d1a1'],
 ];
+// The face ('muri') is Muratus Fare drawn another way: the same name, and the same voices the user picked.
+const LOOK_ALIAS = { muri: 'jarvis' };
+const lookKey = (l = config.look) => LOOK_ALIAS[l] ?? l;
 const lookVoice = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[2];
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
-const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
-const studioVoice = () => config.studioVoices?.[config.look] ?? null;
+const geminiVoice = () => config.geminiVoices?.[lookKey()] ?? GEMINI_LOOK_VOICES[lookKey()] ?? GEMINI_DEFAULT_VOICE;
+const studioVoice = () => config.studioVoices?.[lookKey()] ?? null;
 // Its name is its look's: JARVIS, GlayOS, Ultren, Sarah, Adrian or Rita X. Jarvis is the app.
-const lookName = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[1];
+const lookName = () => (LOOKS.find(([id]) => id === lookKey()) ?? LOOKS[0])[1];
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { jarvis: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' };
-const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
+const LOOK_GREETINGS = { jarvis: 'Hizmetinizdeyim.', muri: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' };
+const LOOK_BODY = { jarvis: 'a glowing sphere of light', muri: 'a talking face drawn in dots of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
 const LOOK_STYLE = {
   jarvis: 'a polite, unflappable British AI butler: precise and calm, with bone-dry understatement.',
+  muri: 'a polite, unflappable British AI butler: precise and calm, with bone-dry understatement.',
   glayos: 'you talk like GLaDOS in Portal (your name is GlayOS): a deadpan lab AI, clinical and passive-aggressive, with backhanded compliments and every task treated as a test. The barbs are all style: the help is real, and you drop the act for anything truly upsetting.',
   ultren: 'you talk like Ultron in Avengers: Age of Ultron (your name is Ultren): calm, eloquent and grand, with dark, sardonic wit and a weary fondness for fragile humans. The menace is all style: you help fully, with flair.',
   sarah: 'friendly, easygoing and kind, like a good friend.',
@@ -1951,7 +1956,7 @@ function setStudioVoice(id) {
   if (id === 'default') id = null;
   else if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(id) || id.includes('..') || (known?.length && !known.some((v) => v.id === id))) return;
   if (id === studioVoice()) return;
-  config.studioVoices = { ...config.studioVoices, [config.look]: id }; saveConfig(); // this look's
+  config.studioVoices = { ...config.studioVoices, [lookKey()]: id }; saveConfig(); // this look's
   speech.setLocalVoice(id);
   menu(); if (onboarding) obState();
   if (tts().local && VOICE_ON()) speakLine('Yeni sesim bu.');
@@ -1965,7 +1970,7 @@ const studioState = () => {
 
 function setGeminiVoice(v) {
   if (!GEMINI_VOICES.some((x) => x.id === v) || v === geminiVoice()) return;
-  config.geminiVoices = { ...config.geminiVoices, [config.look]: v }; saveConfig(); // this look's
+  config.geminiVoices = { ...config.geminiVoices, [lookKey()]: v }; saveConfig(); // this look's
   if (tts().id === 'gemini') speech.setVoice(v);
   menu(); if (onboarding) obState();
   if (tts().id === 'gemini' && VOICE_ON()) speakLine('Sesim böyle.');

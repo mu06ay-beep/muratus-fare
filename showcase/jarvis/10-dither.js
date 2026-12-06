@@ -52,6 +52,7 @@
       // everything else are shared. Any other look (a gone one) is JARVIS; 'classic', the goo blob and its arrow, is
       // only drawn when a page has no jarvis.js.
       const drawn = (l) => (l === 'jarvis' ? Jarvis.jarvis : Jarvis.people?.[l]);
+      // A look with a palette of its own (pal, levels 0..L) is drawn in its colours, not the kit's ('muri', the face).
       const pickLook = (l) => (drawn(l) ? l : drawn('jarvis') ? 'jarvis' : 'classic');
       let look = pickLook(typeof location !== 'undefined' ? new URLSearchParams(location.search).get('look') : null);
       const jst = { spin: 0, dt: 0.016 };
@@ -494,7 +495,7 @@
         });
         // The globe's points overlap (the brightest wins); a character is drawn in layers (the last one wins).
         if (look !== 'jarvis') {
-          const k = { put, L, th };
+          const k = { put: J.pal ? (x, y, l) => setPx(x, y, J.pal[clamp(l, 0, J.pal.length - 1)]) : put, L, th };
           if (form === 'cursor') J.cursor(k, Math.round(bx / P), Math.round(by / P), Math.round(bx / P) - AX, Math.round(by / P) - AY, jst);
           else J.body(k, bx / P, by / P, R / P, jst);
           return;

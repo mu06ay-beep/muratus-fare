@@ -333,7 +333,7 @@
   // The header's Jarvis: your look, reacting to what's going on. A short line beside it when something changes.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveJarvis($('avatar'), 100, 74, { y: 0.55 });
-  const QUIPS = { jarvis: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' };
+  const QUIPS = { jarvis: 'Hizmetinizdeyim.', muri: 'Hizmetinizdeyim.', glayos: 'Ah, güzel. Yeni bir deney deneği.', ultren: 'İp yok. Başlayalım mı?', sarah: 'Selam, tanıştığımıza memnun oldum!', adrian: 'Pekâlâ, hadi yapalım.', rita: 'İşe koyulalım mı?' };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
     const q = $('saying'), n = $('by');
@@ -1372,7 +1372,7 @@
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
-      name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['muri', 'Muratus Yüz'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
